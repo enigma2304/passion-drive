@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep Obsidian Radial Surface -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="46"
+                android:gradientRadius="72"
+                android:type="radial">
+                <item
+                    android:color="#FF1E2638"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF11151F"
+                    android:offset="0.58" />
+                <item
+                    android:color="#FF090B10"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle Passion Crimson Radial Aura -->
+    <path android:pathData="M54,54m-42,0a42,42 0,1 1,84 0a42,42 0,1 1,-84 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="50"
+                android:gradientRadius="42"
+                android:type="radial">
+                <item
+                    android:color="#3DFF4D6D"
+                    android:offset="0.0" />
+                <item
+                    android:color="#14FFB703"
+                    android:offset="0.55" />
+                <item
+                    android:color="#000B0D12"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

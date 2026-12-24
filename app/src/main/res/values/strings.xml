@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Passion Drive</string>
+    <string name="accessibility_service_label">Passion Drive Agent Control</string>
+    <string name="accessibility_service_summary">Allows Passion Drive to inspect on-screen UI elements and perform touch gestures when a live session is active.</string>
+    <string name="accessibility_service_description">Passion Drive uses Android Accessibility Services strictly during user-initiated live sessions to read non-sensitive UI hierarchy metadata, execute requested taps, swipes, and text input, and support hardware emergency stop (double-press Volume Down). Sensitive apps such as password managers and banking apps are automatically paused by default.</string>
+    <string name="qs_tile_label">Passion Drive</string>
+    <string name="widget_name">Passion Drive</string>
+    <string name="widget_description">Start or stop a live Passion Drive voice and screen-control session directly from your home screen.</string>
+    <string name="widget_action_start">Start</string>
+    <string name="widget_action_stop">STOP</string>
+    <string name="widget_status_idle">Tap to launch Passion Drive</string>
+    <string name="widget_status_live">LIVE — Tap to stop</string>
+    <string name="widget_status_paused">PAUSED — Privacy protection</string>
+
+    <!-- Navigation -->
+    <string name="nav_drive">Drive</string>
+    <string name="nav_activity">Activity</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Accessibility & Screen Capture Disclosure -->
+    <string name="disclosure_title">Permissions &amp; Privacy Disclosure</string>
+    <string name="disclosure_subtitle">Clear, honest control before you enable Android Accessibility</string>
+    <string name="disclosure_cta_continue">Continue to Accessibility Settings</string>
+    <string name="disclosure_cta_cancel">Not Now</string>
+
+    <!-- Overlay -->
+    <string name="overlay_stop">STOP</string>
+    <string name="overlay_command_hint">Type a command for Passion Drive…</string>
+    <string name="overlay_confirm_title">Safety Confirmation Required</string>
+    <string name="overlay_confirm_approve">Approve Once</string>
+    <string name="overlay_confirm_deny">Deny</string>
+    <string name="overlay_confirm_stop_all">Stop All</string>
+</resources>
