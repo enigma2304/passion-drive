@@ -3,6 +3,7 @@ package com.passiondrive.app.platform
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
@@ -14,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
@@ -22,6 +24,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.passiondrive.app.core.contract.DeviceController
+import com.passiondrive.app.core.model.NormalizedRect
 import com.passiondrive.app.core.model.ToolExecutionResult
 import com.passiondrive.app.core.model.UiNodeInfo
 import com.passiondrive.app.core.util.CoordinateMapper
@@ -229,6 +232,102 @@ class PassionAccessibilityService : AccessibilityService() {
         )
     }
 
+    /**
+     * Dispatches a 2-stage continued touch gesture: [dragStroke] (created with `willContinue = true`)
+     * followed immediately on [mainHandler] by [holdStroke] (created via `dragStroke.continueStroke(..., false)`).
+     *
+     * Dispatching the continuation synchronously inside stage-1 `onCompleted` eliminates coroutine-hop
+     * latency and zeroes Android's `VelocityTracker` prior to finger lift, preventing runaway flings.
+     */
+    internal suspend fun dispatchTwoStageGestureSuspend(
+        dragStroke: GestureDescription.StrokeDescription,
+        holdStroke: GestureDescription.StrokeDescription,
+        description: String,
+        timeoutMs: Long = GESTURE_TIMEOUT_MS
+    ): ToolExecutionResult {
+        val dragGesture = GestureDescription.Builder()
+            .addStroke(dragStroke)
+            .build()
+        val holdGesture = GestureDescription.Builder()
+            .addStroke(holdStroke)
+            .build()
+
+        val result = withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine<ToolExecutionResult> { continuation ->
+                val resumed = AtomicBoolean(false)
+
+                fun completeOnce(outcome: ToolExecutionResult) {
+                    if (resumed.compareAndSet(false, true) && continuation.isActive) {
+                        continuation.resume(outcome)
+                    }
+                }
+
+                val holdCallback = object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        completeOnce(
+                            ToolExecutionResult(
+                                success = true,
+                                message = "$description completed"
+                            )
+                        )
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        completeOnce(
+                            ToolExecutionResult(
+                                success = false,
+                                message = "$description settle hold was cancelled"
+                            )
+                        )
+                    }
+                }
+
+                val dragCallback = object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        val holdDispatched = runCatching {
+                            dispatchGesture(holdGesture, holdCallback, mainHandler)
+                        }.getOrDefault(false)
+                        if (!holdDispatched) {
+                            completeOnce(
+                                ToolExecutionResult(
+                                    success = false,
+                                    message = "Failed to dispatch settle hold for $description"
+                                )
+                            )
+                        }
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        completeOnce(
+                            ToolExecutionResult(
+                                success = false,
+                                message = "$description was cancelled"
+                            )
+                        )
+                    }
+                }
+
+                val dragDispatched = runCatching {
+                    dispatchGesture(dragGesture, dragCallback, mainHandler)
+                }.getOrDefault(false)
+
+                if (!dragDispatched) {
+                    completeOnce(
+                        ToolExecutionResult(
+                            success = false,
+                            message = "Failed to dispatch $description"
+                        )
+                    )
+                }
+            }
+        }
+
+        return result ?: ToolExecutionResult(
+            success = false,
+            message = "$description timed out after ${timeoutMs}ms"
+        )
+    }
+
     internal fun performTypeText(
         text: String,
         replaceExisting: Boolean,
@@ -268,7 +367,7 @@ class PassionAccessibilityService : AccessibilityService() {
             )
             var methodUsed = "ACTION_SET_TEXT"
 
-            if (!inputSucceeded) {
+            if (!inputSucceeded && !targetNode.isPassword) {
                 inputSucceeded = pasteTextViaClipboard(targetNode, finalText, replaceExisting)
                 methodUsed = "CLIPBOARD_PASTE"
             }
@@ -323,12 +422,20 @@ class PassionAccessibilityService : AccessibilityService() {
         text: String,
         replaceExisting: Boolean
     ): Boolean {
+        if (node.isPassword) return false
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             ?: return false
 
         val previousClip = runCatching { clipboard.primaryClip }.getOrNull()
         return try {
-            clipboard.setPrimaryClip(ClipData.newPlainText(CLIPBOARD_LABEL, text))
+            val clip = ClipData.newPlainText(CLIPBOARD_LABEL, text).apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    description.extras = PersistableBundle().apply {
+                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    }
+                }
+            }
+            clipboard.setPrimaryClip(clip)
 
             if (replaceExisting) {
                 val existingLen = if (node.isShowingHintText) 0 else node.text?.length ?: 0
@@ -346,12 +453,18 @@ class PassionAccessibilityService : AccessibilityService() {
             Log.w(TAG, "Clipboard fallback failed", t)
             false
         } finally {
-            if (previousClip != null) {
-                mainHandler.postDelayed(
-                    { runCatching { clipboard.setPrimaryClip(previousClip) } },
-                    CLIPBOARD_RESTORE_DELAY_MS
-                )
-            }
+            mainHandler.postDelayed(
+                {
+                    runCatching {
+                        if (previousClip != null) {
+                            clipboard.setPrimaryClip(previousClip)
+                        } else {
+                            clipboard.clearPrimaryClip()
+                        }
+                    }
+                },
+                CLIPBOARD_RESTORE_DELAY_MS
+            )
         }
     }
 
@@ -504,9 +617,13 @@ class PassionAccessibilityService : AccessibilityService() {
                                 node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
                                     ?.take(MAX_TEXT_LENGTH)
                             }
-                            val rawDesc = node.contentDescription?.toString()?.trim()
-                                ?.takeIf { it.isNotEmpty() }
-                                ?.take(MAX_TEXT_LENGTH)
+                            val rawDesc = if (isPassword) {
+                                null
+                            } else {
+                                node.contentDescription?.toString()?.trim()
+                                    ?.takeIf { it.isNotEmpty() }
+                                    ?.take(MAX_TEXT_LENGTH)
+                            }
 
                             val isInteractive = node.isClickable || node.isEditable || node.isScrollable
                             val hasContent = rawText != null || rawDesc != null
@@ -559,6 +676,145 @@ class PassionAccessibilityService : AccessibilityService() {
         return results
     }
 
+    /**
+     * Inspects `rootInActiveWindow` for the largest visible scrollable container matching the
+     * requested axis ([vertical]) and returns its normalized `[0..1000]` bounds inset by a safe
+     * 12% margin so scrolls avoid sticky headers, bottom nav bars, and nested cross-axis carousels.
+     *
+     * Returns `null` when no qualifying scrollable container is exposed (e.g. WebViews or Canvas apps).
+     */
+    internal fun findBestScrollableBoundsNorm(vertical: Boolean): NormalizedRect? {
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return null
+        val (screenW, screenH) = getRealDisplaySizePx()
+        val rect = Rect()
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        queue.add(root to 0)
+        var visited = 0
+
+        var bestRect: NormalizedRect? = null
+        var bestScore = -1L
+
+        try {
+            while (queue.isNotEmpty() && visited < MAX_SEARCH_NODES) {
+                val (node, depth) = queue.removeFirst()
+                visited++
+
+                try {
+                    if (node.isVisibleToUser && node.isScrollable) {
+                        node.getBoundsInScreen(rect)
+                        val clampedLeft = rect.left.coerceIn(0, screenW)
+                        val clampedTop = rect.top.coerceIn(0, screenH)
+                        val clampedRight = rect.right.coerceIn(0, screenW)
+                        val clampedBottom = rect.bottom.coerceIn(0, screenH)
+
+                        if (clampedRight > clampedLeft && clampedBottom > clampedTop) {
+                            val normRect = CoordinateMapper.pixelRectToNormalized(
+                                leftPx = clampedLeft.toFloat(),
+                                topPx = clampedTop.toFloat(),
+                                rightPx = clampedRight.toFloat(),
+                                bottomPx = clampedBottom.toFloat(),
+                                screenWidthPx = screenW,
+                                screenHeightPx = screenH
+                            )
+
+                            val meetsSize = if (vertical) {
+                                normRect.height >= MIN_VERTICAL_SCROLL_CONTAINER_HEIGHT_NORM &&
+                                    normRect.width >= MIN_VERTICAL_SCROLL_CONTAINER_WIDTH_NORM
+                            } else {
+                                normRect.width >= MIN_HORIZONTAL_SCROLL_CONTAINER_WIDTH_NORM &&
+                                    normRect.height >= MIN_HORIZONTAL_SCROLL_CONTAINER_HEIGHT_NORM
+                            }
+
+                            if (meetsSize && matchesScrollAxis(node, vertical)) {
+                                val area = normRect.width.toLong() * normRect.height.toLong()
+                                val axisMatchBonus = if (hasExplicitAxisAction(node, vertical)) 2L else 1L
+                                val score = area * axisMatchBonus
+                                if (score > bestScore) {
+                                    bestScore = score
+                                    bestRect = normRect
+                                }
+                            }
+                        }
+                    }
+
+                    if (depth < MAX_TREE_DEPTH) {
+                        val childCount = node.childCount
+                        for (i in 0 until childCount) {
+                            val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+                            queue.add(child to (depth + 1))
+                        }
+                    }
+                } finally {
+                    if (node !== root) {
+                        node.safeRecycle()
+                    }
+                }
+            }
+        } finally {
+            recycleQueueRemaining(queue, root)
+            root.safeRecycle()
+        }
+
+        val chosen = bestRect ?: return null
+        val insetX = (chosen.width * SCROLL_CONTAINER_INSET_FRACTION).roundToInt()
+        val insetY = (chosen.height * SCROLL_CONTAINER_INSET_FRACTION).roundToInt()
+        val insetRect = NormalizedRect(
+            left = (chosen.left + insetX).coerceIn(CoordinateMapper.NORM_MIN, CoordinateMapper.NORM_MAX),
+            top = (chosen.top + insetY).coerceIn(CoordinateMapper.NORM_MIN, CoordinateMapper.NORM_MAX),
+            right = (chosen.right - insetX).coerceIn(CoordinateMapper.NORM_MIN, CoordinateMapper.NORM_MAX),
+            bottom = (chosen.bottom - insetY).coerceIn(CoordinateMapper.NORM_MIN, CoordinateMapper.NORM_MAX)
+        )
+
+        val validAfterInset = if (vertical) {
+            insetRect.height >= MIN_USABLE_SCROLL_SPAN_NORM
+        } else {
+            insetRect.width >= MIN_USABLE_SCROLL_SPAN_NORM
+        }
+        return if (validAfterInset) insetRect else null
+    }
+
+    private fun matchesScrollAxis(node: AccessibilityNodeInfo, vertical: Boolean): Boolean {
+        val actions = node.actionList
+        val hasVerticalAction = actions.any {
+            it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id ||
+                it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id
+        }
+        val hasHorizontalAction = actions.any {
+            it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id ||
+                it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id
+        }
+
+        if (vertical && hasHorizontalAction && !hasVerticalAction) return false
+        if (!vertical && hasVerticalAction && !hasHorizontalAction) return false
+
+        val cls = node.className?.toString().orEmpty()
+        if (vertical && cls.contains("HorizontalScrollView", ignoreCase = true)) {
+            return false
+        }
+        if (!vertical &&
+            (cls.endsWith(".ScrollView") || cls.endsWith(".NestedScrollView")) &&
+            !hasHorizontalAction
+        ) {
+            return false
+        }
+        return true
+    }
+
+    private fun hasExplicitAxisAction(node: AccessibilityNodeInfo, vertical: Boolean): Boolean {
+        val actions = node.actionList
+        return if (vertical) {
+            actions.any {
+                it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id ||
+                    it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id
+            }
+        } else {
+            actions.any {
+                it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id ||
+                    it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id
+            }
+        }
+    }
+
     private fun recycleQueueRemaining(
         queue: ArrayDeque<Pair<AccessibilityNodeInfo, Int>>,
         root: AccessibilityNodeInfo
@@ -584,6 +840,12 @@ class PassionAccessibilityService : AccessibilityService() {
         private const val DEFAULT_DISPLAY_HEIGHT_PX = 2400
         private const val CLIPBOARD_LABEL = "passion_drive_input"
         private const val CLIPBOARD_RESTORE_DELAY_MS = 750L
+        private const val MIN_VERTICAL_SCROLL_CONTAINER_HEIGHT_NORM = 250
+        private const val MIN_VERTICAL_SCROLL_CONTAINER_WIDTH_NORM = 200
+        private const val MIN_HORIZONTAL_SCROLL_CONTAINER_WIDTH_NORM = 350
+        private const val MIN_HORIZONTAL_SCROLL_CONTAINER_HEIGHT_NORM = 80
+        private const val MIN_USABLE_SCROLL_SPAN_NORM = 120
+        private const val SCROLL_CONTAINER_INSET_FRACTION = 0.12f
 
         private val SUBMIT_ACTION_LABELS = setOf(
             "send",
@@ -705,23 +967,159 @@ class AndroidDeviceController(context: Context) : DeviceController {
         )
     }
 
-    override suspend fun scroll(direction: String, amount: Float): ToolExecutionResult {
-        val clampedAmount = amount.coerceIn(0.15f, 0.9f)
-        val halfSpan = (clampedAmount * 500f).roundToInt().coerceIn(75, 450)
-        val center = 500
-        val low = (center - halfSpan).coerceIn(CoordinateMapper.NORM_MIN, CoordinateMapper.NORM_MAX)
-        val high = (center + halfSpan).coerceIn(CoordinateMapper.NORM_MIN, CoordinateMapper.NORM_MAX)
+    override suspend fun scroll(direction: String, amount: Float): ToolExecutionResult =
+        scroll(direction = direction, amount = amount, speed = "normal")
 
-        return when (direction.trim().lowercase(Locale.US)) {
-            "down" -> swipe(center, high, center, low, SCROLL_DURATION_MS)
-            "up" -> swipe(center, low, center, high, SCROLL_DURATION_MS)
-            "right" -> swipe(high, center, low, center, SCROLL_DURATION_MS)
-            "left" -> swipe(low, center, high, center, SCROLL_DURATION_MS)
-            else -> ToolExecutionResult(
+    /**
+     * Performs a controlled scroll inside the largest matching scrollable container (falling back
+     * to screen center `500` when none is exposed).
+     *
+     * Speed profiles:
+     * - `"gentle"`: 540ms drag + 95ms settle hold (zero inertial fling, ideal for reading/scanning)
+     * - `"normal"`: 380ms drag + 85ms settle hold (exact predictable page movement without fling)
+     * - `"fast"`: 210ms continuous swipe without settle hold (intentional inertial fling down long feeds)
+     */
+    suspend fun scroll(
+        direction: String,
+        amount: Float = 0.50f,
+        speed: String = "normal"
+    ): ToolExecutionResult {
+        val service = requireService() ?: return accessibilityUnavailableResult()
+        val normalizedDir = direction.trim().lowercase(Locale.US)
+        val vertical = when (normalizedDir) {
+            "down", "up" -> true
+            "left", "right" -> false
+            else -> return ToolExecutionResult(
                 success = false,
                 message = "Unsupported scroll direction '$direction'. Expected up, down, left, or right."
             )
         }
+
+        val clampedAmount = amount.coerceIn(0.15f, 0.90f)
+        val container = service.findBestScrollableBoundsNorm(vertical = vertical)
+
+        val startXNorm: Int
+        val startYNorm: Int
+        val endXNorm: Int
+        val endYNorm: Int
+
+        if (vertical) {
+            val anchorX = container?.centerX ?: FALLBACK_SCROLL_CENTER_NORM
+            val lowY: Int
+            val highY: Int
+            if (container != null) {
+                val span = container.height.coerceAtLeast(120)
+                val travel = (span * clampedAmount).roundToInt().coerceIn(80, span)
+                val halfTravel = travel / 2
+                lowY = (container.centerY - halfTravel).coerceIn(container.top, container.bottom)
+                highY = (container.centerY + halfTravel).coerceIn(container.top, container.bottom)
+            } else {
+                val halfSpan = (clampedAmount * FALLBACK_HALF_SPAN_SCALE).roundToInt().coerceIn(75, 420)
+                lowY = (FALLBACK_SCROLL_CENTER_NORM - halfSpan)
+                    .coerceIn(FALLBACK_SCROLL_MIN_NORM, FALLBACK_SCROLL_MAX_NORM)
+                highY = (FALLBACK_SCROLL_CENTER_NORM + halfSpan)
+                    .coerceIn(FALLBACK_SCROLL_MIN_NORM, FALLBACK_SCROLL_MAX_NORM)
+            }
+            startXNorm = anchorX
+            endXNorm = anchorX
+            if (normalizedDir == "down") {
+                startYNorm = highY
+                endYNorm = lowY
+            } else {
+                startYNorm = lowY
+                endYNorm = highY
+            }
+        } else {
+            val anchorY = container?.centerY ?: FALLBACK_SCROLL_CENTER_NORM
+            val lowX: Int
+            val highX: Int
+            if (container != null) {
+                val span = container.width.coerceAtLeast(120)
+                val travel = (span * clampedAmount).roundToInt().coerceIn(80, span)
+                val halfTravel = travel / 2
+                lowX = (container.centerX - halfTravel).coerceIn(container.left, container.right)
+                highX = (container.centerX + halfTravel).coerceIn(container.left, container.right)
+            } else {
+                val halfSpan = (clampedAmount * FALLBACK_HALF_SPAN_SCALE).roundToInt().coerceIn(75, 420)
+                lowX = (FALLBACK_SCROLL_CENTER_NORM - halfSpan)
+                    .coerceIn(FALLBACK_SCROLL_MIN_NORM, FALLBACK_SCROLL_MAX_NORM)
+                highX = (FALLBACK_SCROLL_CENTER_NORM + halfSpan)
+                    .coerceIn(FALLBACK_SCROLL_MIN_NORM, FALLBACK_SCROLL_MAX_NORM)
+            }
+            startYNorm = anchorY
+            endYNorm = anchorY
+            if (normalizedDir == "right") {
+                startXNorm = highX
+                endXNorm = lowX
+            } else {
+                startXNorm = lowX
+                endXNorm = highX
+            }
+        }
+
+        val normalizedSpeed = speed.trim().lowercase(Locale.US)
+        val (dragDurationMs, settleHoldMs) = when (normalizedSpeed) {
+            "gentle" -> SCROLL_GENTLE_DRAG_MS to SCROLL_GENTLE_HOLD_MS
+            "fast" -> SCROLL_FAST_DRAG_MS to 0L
+            else -> SCROLL_NORMAL_DRAG_MS to SCROLL_NORMAL_HOLD_MS
+        }
+
+        if (settleHoldMs <= 0L) {
+            return swipe(
+                startXNorm = startXNorm,
+                startYNorm = startYNorm,
+                endXNorm = endXNorm,
+                endYNorm = endYNorm,
+                durationMs = dragDurationMs
+            )
+        }
+
+        val (w, h) = service.getRealDisplaySizePx()
+        val start = CoordinateMapper.normalizedToPixel(startXNorm, startYNorm, w, h)
+        val end = CoordinateMapper.normalizedToPixel(endXNorm, endYNorm, w, h)
+
+        val dragPath = Path().apply {
+            moveTo(start.x, start.y)
+            lineTo(end.x, end.y)
+        }
+        val dragStroke = GestureDescription.StrokeDescription(
+            dragPath,
+            0L,
+            dragDurationMs,
+            /* willContinue = */ true
+        )
+
+        // Micro-hold path at the end point keeps fresh near-zero velocity samples flowing
+        // so VelocityTracker drops to ~0 px/s prior to finger lift.
+        val settleX = if (vertical) {
+            end.x
+        } else {
+            val delta = if (end.x + 1f < w) 0.5f else -0.5f
+            (end.x + delta).coerceIn(0f, (w - 1).coerceAtLeast(0).toFloat())
+        }
+        val settleY = if (vertical) {
+            val delta = if (end.y + 1f < h) 0.5f else -0.5f
+            (end.y + delta).coerceIn(0f, (h - 1).coerceAtLeast(0).toFloat())
+        } else {
+            end.y
+        }
+        val holdPath = Path().apply {
+            moveTo(end.x, end.y)
+            lineTo(settleX, settleY)
+        }
+        val holdStroke = dragStroke.continueStroke(
+            holdPath,
+            0L,
+            settleHoldMs,
+            /* willContinue = */ false
+        )
+
+        return service.dispatchTwoStageGestureSuspend(
+            dragStroke = dragStroke,
+            holdStroke = holdStroke,
+            description = "Scroll($normalizedDir, speed=$normalizedSpeed, $startXNorm,$startYNorm -> $endXNorm,$endYNorm)",
+            timeoutMs = dragDurationMs + settleHoldMs + EXTRA_GESTURE_TIMEOUT_MS
+        )
     }
 
     override suspend fun typeText(
@@ -896,7 +1294,15 @@ class AndroidDeviceController(context: Context) : DeviceController {
         private const val MIN_LONG_PRESS_MS = 300L
         private const val MIN_SWIPE_DURATION_MS = 100L
         private const val MAX_GESTURE_DURATION_MS = 5_000L
-        private const val SCROLL_DURATION_MS = 380L
+        private const val SCROLL_GENTLE_DRAG_MS = 540L
+        private const val SCROLL_GENTLE_HOLD_MS = 95L
+        private const val SCROLL_NORMAL_DRAG_MS = 380L
+        private const val SCROLL_NORMAL_HOLD_MS = 85L
+        private const val SCROLL_FAST_DRAG_MS = 210L
+        private const val FALLBACK_SCROLL_CENTER_NORM = 500
+        private const val FALLBACK_SCROLL_MIN_NORM = 80
+        private const val FALLBACK_SCROLL_MAX_NORM = 920
+        private const val FALLBACK_HALF_SPAN_SCALE = 420f
         private const val EXTRA_GESTURE_TIMEOUT_MS = 3_000L
     }
 }

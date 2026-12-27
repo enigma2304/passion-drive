@@ -100,6 +100,40 @@ class GeminiLiveProtocolTest {
     }
 
     @Test
+    fun buildSetupMessage_scrollDeclarationIncludesDistanceAndSpeedEnums() {
+        val raw = GeminiLiveProtocol.buildSetupMessage()
+        val declarations = json.parseToJsonElement(raw)
+            .jsonObject["setup"]!!
+            .jsonObject["tools"]!!
+            .jsonArray[0]
+            .jsonObject["functionDeclarations"]!!
+            .jsonArray
+
+        val scrollDecl = declarations.firstOrNull {
+            it.jsonObject["name"]?.jsonPrimitive?.content == PassionToolRegistry.TOOL_SCROLL
+        }?.jsonObject
+        assertNotNull("Expected scroll tool declaration", scrollDecl)
+
+        val params = scrollDecl!!["parameters"]!!.jsonObject
+        val properties = params["properties"]!!.jsonObject
+
+        val directionEnum = properties["direction"]!!.jsonObject["enum"]!!.jsonArray
+            .map { it.jsonPrimitive.content }
+        assertEquals(listOf("up", "down", "left", "right"), directionEnum)
+
+        val distanceEnum = properties["distance"]!!.jsonObject["enum"]!!.jsonArray
+            .map { it.jsonPrimitive.content }
+        assertEquals(listOf("small", "medium", "large"), distanceEnum)
+
+        val speedEnum = properties["speed"]!!.jsonObject["enum"]!!.jsonArray
+            .map { it.jsonPrimitive.content }
+        assertEquals(listOf("gentle", "normal", "fast"), speedEnum)
+
+        val required = params["required"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(listOf("direction"), required)
+    }
+
+    @Test
     fun buildSetupMessage_withoutResumptionHandleOmitsHandleField() {
         val raw = GeminiLiveProtocol.buildSetupMessage(
             modelName = "",

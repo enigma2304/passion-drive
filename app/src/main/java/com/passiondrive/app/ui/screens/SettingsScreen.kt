@@ -59,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -126,8 +127,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val accent = parseHexColor(settings.overlayAccentHex, PassionCrimson)
 
-    var apiKeyDraft by rememberSaveable { mutableStateOf("") }
-    var showApiKeyPlain by rememberSaveable { mutableStateOf(false) }
+    var apiKeyDraft by remember { mutableStateOf("") }
+    var showApiKeyPlain by remember { mutableStateOf(false) }
     var customModelDraft by rememberSaveable(settings.modelName) {
         mutableStateOf(
             if (PresetModels.none { it.first == settings.modelName }) settings.modelName else ""

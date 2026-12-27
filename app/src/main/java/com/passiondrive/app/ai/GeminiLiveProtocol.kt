@@ -44,6 +44,12 @@ data class GeminiFunctionCall(
             ?: primitive.contentOrNull?.toLongOrNull()
     }
 
+    fun floatArg(key: String): Float? {
+        val primitive = args[key] as? JsonPrimitive ?: return null
+        return primitive.doubleOrNull?.toFloat()
+            ?: primitive.contentOrNull?.toFloatOrNull()
+    }
+
     fun booleanArg(key: String): Boolean? {
         val primitive = args[key] as? JsonPrimitive ?: return null
         return primitive.booleanOrNull

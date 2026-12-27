@@ -1,6 +1,7 @@
 package com.passiondrive.app.platform
 
 import android.app.Activity
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -188,16 +189,67 @@ class PassionDriveForegroundService : Service() {
         val notification = buildNotification(uiState)
         val fgsType = resolveForegroundServiceType(includeMediaProjection)
 
-        return try {
+        val primaryFailure: Throwable = try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
-            true
+            return true
         } catch (se: SecurityException) {
             Log.e(TAG, "SecurityException starting foreground service (type=$fgsType)", se)
-            false
+            se
         } catch (t: Throwable) {
-            Log.e(TAG, "Failed to start foreground service (type=$fgsType)", t)
-            false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                t is ForegroundServiceStartNotAllowedException
+            ) {
+                Log.e(TAG, "ForegroundServiceStartNotAllowedException starting FGS (type=$fgsType)", t)
+            } else {
+                Log.e(TAG, "Failed to start foreground service (type=$fgsType)", t)
+            }
+            t
         }
+
+        // Android 15/16 retry: if MEDIA_PROJECTION | MICROPHONE failed with SecurityException
+        // (e.g. active phone call or mic FGS restriction), retry with MEDIA_PROJECTION only.
+        val wantsProjection = includeMediaProjection || isProjectionForegroundActive
+        val hadMicrophoneFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            (fgsType and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0
+        if (primaryFailure is SecurityException && wantsProjection && hadMicrophoneFlag) {
+            Log.w(
+                TAG,
+                "startForeground with MEDIA_PROJECTION|MICROPHONE rejected; retrying with MEDIA_PROJECTION only"
+            )
+            val projectionOnlyType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            val retryResult = runCatching {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, projectionOnlyType)
+            }
+            if (retryResult.isSuccess) {
+                return true
+            }
+            Log.e(
+                TAG,
+                "MEDIA_PROJECTION-only startForeground retry also failed",
+                retryResult.exceptionOrNull()
+            )
+        }
+
+        // Last-resort minimal startForeground attempt before caller invokes cleanupAndStopSelf(),
+        // preventing ForegroundServiceDidNotStartInTimeException from killing the process and
+        // causing Android to auto-disable PassionAccessibilityService.
+        runCatching {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, 0)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }.onFailure { fallbackError ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                fallbackError is ForegroundServiceStartNotAllowedException
+            ) {
+                Log.w(TAG, "Minimal startForeground fallback blocked by system", fallbackError)
+            } else {
+                Log.w(TAG, "Minimal startForeground fallback failed", fallbackError)
+            }
+        }
+
+        return false
     }
 
     private fun resolveForegroundServiceType(includeMediaProjection: Boolean): Int {
@@ -436,11 +488,11 @@ class PassionDriveForegroundService : Service() {
                     putExtra(EXTRA_MODE_OVERRIDE, modeOverride.name)
                 }
             }
-            ContextCompat.startForegroundService(context, intent)
+            startForegroundServiceSafely(context, intent, "ACTION_START_LOCAL")
         }
 
         /**
-         * Starts a local/offline session safely across Android 10–15.
+         * Starts a local/offline session safely across Android 10–16.
          *
          * On Android 14+ (API 34+), promoting with `FOREGROUND_SERVICE_TYPE_MICROPHONE` requires
          * `RECORD_AUDIO` to be granted. If granted (or on API < 34), runs hosted inside this
@@ -452,10 +504,12 @@ class PassionDriveForegroundService : Service() {
             val canStartMicFgs = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
                 PermissionChecker.isMicrophonePermissionGranted(appCtx)
             if (canStartMicFgs) {
-                runCatching {
-                    startLocal(appCtx, modeOverride)
-                }.onFailure {
-                    Log.w(TAG, "Foreground service start unavailable for local mode; falling back directly", it)
+                val intent = Intent(appCtx, PassionDriveForegroundService::class.java).apply {
+                    action = ACTION_START_LOCAL
+                    putExtra(EXTRA_MODE_OVERRIDE, modeOverride.name)
+                }
+                if (!startForegroundServiceSafely(appCtx, intent, "ACTION_START_LOCAL(fallback)")) {
+                    Log.w(TAG, "Foreground service start unavailable for local mode; falling back directly")
                     ServiceLocator.sessionOrchestrator?.startSession(modeOverride)
                 }
             } else {
@@ -479,7 +533,26 @@ class PassionDriveForegroundService : Service() {
                     putExtra(EXTRA_MODE_OVERRIDE, modeOverride.name)
                 }
             }
-            ContextCompat.startForegroundService(context, intent)
+            startForegroundServiceSafely(context, intent, "ACTION_START_PROJECTION")
+        }
+
+        private fun startForegroundServiceSafely(
+            context: Context,
+            intent: Intent,
+            label: String
+        ): Boolean {
+            return runCatching {
+                ContextCompat.startForegroundService(context, intent)
+                true
+            }.onFailure { t ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    t is ForegroundServiceStartNotAllowedException
+                ) {
+                    Log.e(TAG, "System blocked foreground service start for $label", t)
+                } else {
+                    Log.e(TAG, "Failed to start foreground service for $label", t)
+                }
+            }.getOrDefault(false)
         }
 
         fun stop(context: Context) {

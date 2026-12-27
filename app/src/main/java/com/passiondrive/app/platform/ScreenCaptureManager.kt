@@ -195,9 +195,17 @@ class ScreenCaptureManager(context: Context) : ScreenCaptureSource {
             Log.i(TAG, if (paused) "Screen capture paused for privacy" else "Screen capture resumed")
             if (!paused) {
                 // Allow the next available frame after resume to emit immediately.
-                lastFrameEmitMs.set(0L)
+                requestImmediateFrame()
             }
         }
+    }
+
+    /**
+     * Resets the frame throttle timestamp so the next frame produced by [ImageReader]
+     * is encoded and emitted immediately instead of waiting for the normal FPS interval.
+     */
+    fun requestImmediateFrame() {
+        lastFrameEmitMs.set(0L)
     }
 
     override fun isCapturing(): Boolean = capturing.get()

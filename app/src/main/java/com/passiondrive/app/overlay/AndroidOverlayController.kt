@@ -46,6 +46,8 @@ class AndroidOverlayController(context: Context) : OverlayController {
 
     private var confirmationView: SafetyConfirmationView? = null
     private var isConfirmationAttached = false
+    private var activeConfirmationCallId: String? = null
+    private val dismissedCallIds = ArrayDeque<String>()
 
     private var latestState: SessionUiState = SessionUiState()
 
@@ -68,6 +70,7 @@ class AndroidOverlayController(context: Context) : OverlayController {
 
     override fun hideControlBar() {
         runOnMain {
+            dismissedCallIds.clear()
             removeConfirmationLocked()
             removeControlBarLocked()
             removeAnnotationLayerLocked()
@@ -82,9 +85,16 @@ class AndroidOverlayController(context: Context) : OverlayController {
 
             val pending = state.pendingConfirmation
             if (pending != null && isControlBarAttached) {
-                showConfirmationInternal(pending)
-            } else if (pending == null && isConfirmationAttached) {
-                removeConfirmationLocked()
+                if (pending.callId !in dismissedCallIds &&
+                    (!isConfirmationAttached || activeConfirmationCallId != pending.callId)
+                ) {
+                    showConfirmationInternal(pending)
+                }
+            } else if (pending == null) {
+                if (isConfirmationAttached) {
+                    removeConfirmationLocked()
+                }
+                activeConfirmationCallId = null
             }
         }
     }
@@ -109,12 +119,17 @@ class AndroidOverlayController(context: Context) : OverlayController {
                 Log.w(TAG, "Cannot show confirmation overlay: SYSTEM_ALERT_WINDOW not granted")
                 return@runOnMain
             }
+            if (isConfirmationAttached && activeConfirmationCallId == confirmation.callId) {
+                return@runOnMain
+            }
+            dismissedCallIds.remove(confirmation.callId)
             showConfirmationInternal(confirmation)
         }
     }
 
     override fun dismissConfirmation() {
         runOnMain {
+            recordDismissedCallId(activeConfirmationCallId)
             removeConfirmationLocked()
         }
     }
@@ -255,20 +270,24 @@ class AndroidOverlayController(context: Context) : OverlayController {
         val view = confirmationView ?: SafetyConfirmationView(
             context = appContext,
             onApprove = { callId ->
+                recordDismissedCallId(callId)
                 removeConfirmationLocked()
                 callbacks?.onConfirmAction(callId)
             },
             onDeny = { callId ->
+                recordDismissedCallId(callId)
                 removeConfirmationLocked()
                 callbacks?.onDenyAction(callId)
             },
             onStopAll = {
+                recordDismissedCallId(activeConfirmationCallId)
                 removeConfirmationLocked()
                 callbacks?.onStopClicked()
             }
         ).also { confirmationView = it }
 
         view.bind(confirmation)
+        activeConfirmationCallId = confirmation.callId
 
         if (!isConfirmationAttached) {
             val params = WindowManager.LayoutParams(
@@ -286,12 +305,14 @@ class AndroidOverlayController(context: Context) : OverlayController {
                 windowManager.addView(view, params)
                 isConfirmationAttached = true
             } catch (e: Exception) {
+                activeConfirmationCallId = null
                 Log.e(TAG, "Failed to attach SafetyConfirmationView", e)
             }
         }
     }
 
     private fun removeConfirmationLocked() {
+        activeConfirmationCallId = null
         val view = confirmationView ?: return
         if (isConfirmationAttached) {
             if (view.isAttachedToWindow) {
@@ -302,6 +323,16 @@ class AndroidOverlayController(context: Context) : OverlayController {
                 }
             }
             isConfirmationAttached = false
+        }
+    }
+
+    private fun recordDismissedCallId(callId: String?) {
+        if (callId.isNullOrBlank()) return
+        if (callId !in dismissedCallIds) {
+            dismissedCallIds.addLast(callId)
+            while (dismissedCallIds.size > MAX_DISMISSED_CALL_IDS) {
+                dismissedCallIds.removeFirst()
+            }
         }
     }
 
@@ -332,5 +363,6 @@ class AndroidOverlayController(context: Context) : OverlayController {
 
     companion object {
         private const val TAG = "AndroidOverlayCtrl"
+        private const val MAX_DISMISSED_CALL_IDS = 32
     }
 }

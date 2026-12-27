@@ -255,7 +255,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val pendingConfirmation = sessionState.pendingConfirmation
-                    if (pendingConfirmation != null) {
+                    if (pendingConfirmation != null && !permissions.overlayEnabled) {
                         InAppConfirmationDialog(
                             confirmation = pendingConfirmation,
                             onApprove = { viewModel.respondToConfirmation(pendingConfirmation.callId, approved = true) },

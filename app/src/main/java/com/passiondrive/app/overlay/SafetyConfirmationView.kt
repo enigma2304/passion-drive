@@ -4,8 +4,10 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -35,10 +37,13 @@ class SafetyConfirmationView(
     init {
         setBackgroundColor(Color.parseColor("#B806080D"))
         isClickable = true
-        isFocusable = true
+        isFocusable = false
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            isClickable = true
+            isFocusable = false
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(24f)
@@ -179,6 +184,7 @@ class SafetyConfirmationView(
         val denyButton = buildActionButton(
             label = context.getString(R.string.overlay_confirm_deny),
             bgColor = Color.parseColor("#FF232B3B"),
+            pressedBgColor = Color.parseColor("#FF334155"),
             strokeColor = Color.parseColor("#FF3A4760"),
             textColor = Color.parseColor("#FFF8FAFC")
         ) {
@@ -188,6 +194,7 @@ class SafetyConfirmationView(
         val approveButton = buildActionButton(
             label = context.getString(R.string.overlay_confirm_approve),
             bgColor = Color.parseColor("#FF10B981"),
+            pressedBgColor = Color.parseColor("#FF059669"),
             strokeColor = Color.parseColor("#FF34D399"),
             textColor = Color.parseColor("#FF052E16")
         ) {
@@ -196,13 +203,13 @@ class SafetyConfirmationView(
 
         primaryRow.addView(
             denyButton,
-            LinearLayout.LayoutParams(0, dpInt(44f), 1f).apply {
+            LinearLayout.LayoutParams(0, dpInt(48f), 1f).apply {
                 marginEnd = dpInt(8f)
             }
         )
         primaryRow.addView(
             approveButton,
-            LinearLayout.LayoutParams(0, dpInt(44f), 1.35f)
+            LinearLayout.LayoutParams(0, dpInt(48f), 1.35f)
         )
         card.addView(primaryRow)
 
@@ -210,6 +217,7 @@ class SafetyConfirmationView(
         val stopAllButton = buildActionButton(
             label = context.getString(R.string.overlay_confirm_stop_all),
             bgColor = Color.parseColor("#33EF4444"),
+            pressedBgColor = Color.parseColor("#77DC2626"),
             strokeColor = Color.parseColor("#AAEF4444"),
             textColor = Color.parseColor("#FFFCA5A5")
         ) {
@@ -217,7 +225,7 @@ class SafetyConfirmationView(
         }
         card.addView(
             stopAllButton,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpInt(40f))
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpInt(48f))
         )
 
         val maxCardWidth = minOf(
@@ -231,6 +239,7 @@ class SafetyConfirmationView(
     }
 
     fun bind(confirmation: PendingConfirmation) {
+        if (currentCallId == confirmation.callId) return
         currentCallId = confirmation.callId
         toolChipView.text = confirmation.toolName
         targetAppView.text = confirmation.targetPackage?.takeIf { it.isNotBlank() } ?: "System UI"
@@ -241,22 +250,36 @@ class SafetyConfirmationView(
     private fun buildActionButton(
         label: String,
         bgColor: Int,
+        pressedBgColor: Int,
         strokeColor: Int,
         textColor: Int,
         onClick: () -> Unit
     ): TextView {
+        val normalDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(12f)
+            setColor(bgColor)
+            setStroke(dpInt(1f), strokeColor)
+        }
+        val pressedDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(12f)
+            setColor(pressedBgColor)
+            setStroke(dpInt(1.5f), Color.WHITE)
+        }
+        val selector = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pressedDrawable)
+            addState(intArrayOf(), normalDrawable)
+        }
+
         return TextView(context).apply {
             text = label
             gravity = Gravity.CENTER
+            minHeight = dpInt(48f)
             setTextColor(textColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(12f)
-                setColor(bgColor)
-                setStroke(dpInt(1f), strokeColor)
-            }
+            background = selector
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }

@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -67,6 +68,7 @@ class AgentSessionControllerTest {
         val doubleTaps = mutableListOf<Pair<Int, Int>>()
         val longPresses = mutableListOf<Triple<Int, Int, Long>>()
         val scrolls = mutableListOf<String>()
+        val scrollCalls = mutableListOf<Pair<String, Float>>()
         val typedTexts = mutableListOf<String>()
         val systemKeys = mutableListOf<String>()
         val openedApps = mutableListOf<String>()
@@ -96,6 +98,7 @@ class AgentSessionControllerTest {
 
         override suspend fun scroll(direction: String, amount: Float): ToolExecutionResult {
             scrolls += direction
+            scrollCalls += direction to amount
             return ToolExecutionResult(true, "Scrolled $direction")
         }
 
@@ -735,5 +738,95 @@ class AgentSessionControllerTest {
         assertEquals(SessionState.ERROR, h.controller.uiState.value.sessionState)
         assertNotNull(h.controller.uiState.value.errorMessage)
         assertTrue(h.wsFactory.createdSockets.isEmpty())
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. v1.0.1 scroll distance mapping & loop confirmation history reset
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun scrollTool_mapsDistanceSmallAndLargeToExpectedAmounts() = runTest {
+        val h = createHarness(initialSettings = AppSettings(mode = AgentMode.GEMINI_LIVE))
+
+        h.controller.startSession(AgentMode.GEMINI_LIVE)
+        runCurrent()
+        val socket = h.wsFactory.latestSocket!!
+        socket.simulateOpen()
+        socket.simulateServerText("""{"setupComplete":{}}""")
+        runCurrent()
+
+        socket.simulateServerText(
+            """{"toolCall":{"functionCalls":[{"id":"scr_small","name":"scroll","args":{"direction":"down","distance":"small","speed":"gentle"}}]}}"""
+        )
+        advanceTimeBy(250L)
+        runCurrent()
+
+        socket.simulateServerText(
+            """{"toolCall":{"functionCalls":[{"id":"scr_large","name":"scroll","args":{"direction":"up","distance":"large","speed":"fast"}}]}}"""
+        )
+        advanceTimeBy(250L)
+        runCurrent()
+
+        assertEquals(2, h.device.scrollCalls.size)
+        assertEquals("down", h.device.scrollCalls[0].first)
+        assertEquals(0.28f, h.device.scrollCalls[0].second, 0.001f)
+        assertEquals("up", h.device.scrollCalls[1].first)
+        assertEquals(0.72f, h.device.scrollCalls[1].second, 0.001f)
+
+        h.controller.stopSession()
+        runCurrent()
+    }
+
+    @Test
+    fun loopConfirmationApproval_clearsLoopHistorySoNextScrollIsAllowedImmediately() = runTest {
+        val h = createHarness(initialSettings = AppSettings(mode = AgentMode.GEMINI_LIVE))
+
+        h.controller.startSession(AgentMode.GEMINI_LIVE)
+        runCurrent()
+        val socket = h.wsFactory.latestSocket!!
+        socket.simulateOpen()
+        socket.simulateServerText("""{"setupComplete":{}}""")
+        runCurrent()
+
+        // First 9 consecutive identical scrolls are allowed without confirmation
+        repeat(9) { idx ->
+            socket.simulateServerText(
+                """{"toolCall":{"functionCalls":[{"id":"scr_${idx + 1}","name":"scroll","args":{"direction":"down"}}]}}"""
+            )
+            advanceTimeBy(250L)
+            runCurrent()
+            assertNull("Scroll #${idx + 1} should not require confirmation", h.overlay.activeConfirmation)
+        }
+        assertEquals(9, h.device.scrollCalls.size)
+
+        // 10th consecutive scroll triggers loop-guard confirmation
+        socket.simulateServerText(
+            """{"toolCall":{"functionCalls":[{"id":"scr_10","name":"scroll","args":{"direction":"down"}}]}}"""
+        )
+        runCurrent()
+        assertEquals(SessionState.AWAITING_CONFIRMATION, h.controller.uiState.value.sessionState)
+        assertEquals("scr_10", h.overlay.activeConfirmation?.callId)
+        assertEquals(9, h.device.scrollCalls.size)
+
+        // User approves -> clears loop history and executes 10th scroll
+        h.controller.respondToConfirmation("scr_10", approved = true)
+        advanceTimeBy(250L)
+        runCurrent()
+        assertEquals(10, h.device.scrollCalls.size)
+        assertNull(h.overlay.activeConfirmation)
+        assertEquals(SessionState.LIVE, h.controller.uiState.value.sessionState)
+
+        // Subsequent (11th) scroll is immediately allowed without re-prompting
+        socket.simulateServerText(
+            """{"toolCall":{"functionCalls":[{"id":"scr_11","name":"scroll","args":{"direction":"down"}}]}}"""
+        )
+        advanceTimeBy(250L)
+        runCurrent()
+        assertEquals(11, h.device.scrollCalls.size)
+        assertNull(h.overlay.activeConfirmation)
+        assertEquals(SessionState.LIVE, h.controller.uiState.value.sessionState)
+
+        h.controller.stopSession()
+        runCurrent()
     }
 }

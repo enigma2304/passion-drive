@@ -60,6 +60,7 @@ object PassionToolRegistry {
         - Call get_screen_elements() whenever you need exact bounds for small buttons, icons, list items, or text fields before tapping or annotating.
         - Before typing into a field, ensure the field is focused (tap it first if needed).
         - After performing an action, verify the visual outcome on the live screen feed before taking the next step.
+        - For scrolling, use scroll(direction, distance="medium", speed="normal") by default, avoid firing multiple blind back-to-back scrolls before observing the updated screen frame, and use distance="small" for fine positioning.
 
         VISUAL COACHING (SKYDIVE ANNOTATIONS):
         - Use annotate_screen(shape, x, y, ...) to draw crisp circles, boxes, arrows, ripples, or labels when guiding, teaching, or pointing out UI elements to the user.
@@ -223,7 +224,7 @@ object PassionToolRegistry {
         put("name", TOOL_SCROLL)
         put(
             "description",
-            "Scroll the current screen or list in a cardinal direction."
+            "Scroll the current screen or list in a cardinal direction with optional distance and speed control."
         )
         putJsonObject("parameters") {
             put("type", "OBJECT")
@@ -236,6 +237,30 @@ object PassionToolRegistry {
                         add(JsonPrimitive("down"))
                         add(JsonPrimitive("left"))
                         add(JsonPrimitive("right"))
+                    }
+                }
+                putJsonObject("distance") {
+                    put("type", "STRING")
+                    put(
+                        "description",
+                        "Optional scroll distance: 'small' (~28% screen for fine adjustments), 'medium' (~50% screen, default for normal reading), or 'large' (~72% screen for big jumps)."
+                    )
+                    putJsonArray("enum") {
+                        add(JsonPrimitive("small"))
+                        add(JsonPrimitive("medium"))
+                        add(JsonPrimitive("large"))
+                    }
+                }
+                putJsonObject("speed") {
+                    put("type", "STRING")
+                    put(
+                        "description",
+                        "Optional scroll speed: 'gentle' or 'normal' (default) uses controlled zero-fling scrolling so it lands precisely; 'fast' uses a quick fling for rapidly advancing long feeds."
+                    )
+                    putJsonArray("enum") {
+                        add(JsonPrimitive("gentle"))
+                        add(JsonPrimitive("normal"))
+                        add(JsonPrimitive("fast"))
                     }
                 }
             }

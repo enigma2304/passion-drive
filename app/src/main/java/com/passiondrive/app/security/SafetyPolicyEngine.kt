@@ -33,7 +33,8 @@ class SafetyPolicyEngine(
     private val maxActionsPerMinute: Int = DEFAULT_MAX_ACTIONS_PER_MINUTE,
     private val rateWindowMs: Long = DEFAULT_RATE_WINDOW_MS,
     private val loopRepeatThreshold: Int = DEFAULT_LOOP_REPEAT_THRESHOLD,
-    private val loopWindowMs: Long = DEFAULT_LOOP_WINDOW_MS
+    private val loopWindowMs: Long = DEFAULT_LOOP_WINDOW_MS,
+    private val scrollLoopRepeatThreshold: Int = DEFAULT_SCROLL_LOOP_REPEAT_THRESHOLD
 ) : SafetyPolicy {
 
     private data class LoopActionRecord(
@@ -218,7 +219,12 @@ class SafetyPolicyEngine(
         // ------------------------------------------------------------------
         if (settings.safetyGuardrailsEnabled && tool in LOOP_GUARDED_TOOLS) {
             val consecutiveRepeats = recordAndCountConsecutiveLoop(tool, args, pkg, now)
-            if (consecutiveRepeats >= loopRepeatThreshold) {
+            val effectiveThreshold = if (tool in SCROLL_LOOP_GUARDED_TOOLS) {
+                scrollLoopRepeatThreshold
+            } else {
+                loopRepeatThreshold
+            }
+            if (consecutiveRepeats >= effectiveThreshold) {
                 return SafetyVerdict(
                     decision = SafetyDecisionType.REQUIRE_CONFIRMATION,
                     reason = "Repeated identical '$toolName' action detected ($consecutiveRepeats times within ${loopWindowMs / 1000}s). Possible stuck loop — confirm to continue.",
@@ -320,6 +326,18 @@ class SafetyPolicyEngine(
     override fun resetRateLimiter() {
         synchronized(lock) {
             actionTimestamps.clear()
+            recentLoopActions.clear()
+        }
+    }
+
+    /**
+     * Clears only the stuck-loop history while preserving the sliding-window rate limiter.
+     *
+     * Intended to be invoked when a user explicitly approves a loop-guard confirmation so
+     * subsequent scrolls or taps start with a fresh runway rather than re-prompting immediately.
+     */
+    fun clearLoopHistory() {
+        synchronized(lock) {
             recentLoopActions.clear()
         }
     }
@@ -680,7 +698,8 @@ class SafetyPolicyEngine(
                 recentLoopActions.removeFirst()
             }
             recentLoopActions.addLast(LoopActionRecord(fingerprint, nowMs))
-            while (recentLoopActions.size > MAX_LOOP_HISTORY) {
+            val historyCap = maxOf(MAX_LOOP_HISTORY, scrollLoopRepeatThreshold + 4, loopRepeatThreshold + 4)
+            while (recentLoopActions.size > historyCap) {
                 recentLoopActions.removeFirst()
             }
 
@@ -754,6 +773,7 @@ class SafetyPolicyEngine(
         const val DEFAULT_MAX_ACTIONS_PER_MINUTE = 45
         const val DEFAULT_RATE_WINDOW_MS = 60_000L
         const val DEFAULT_LOOP_REPEAT_THRESHOLD = 4
+        const val DEFAULT_SCROLL_LOOP_REPEAT_THRESHOLD = 10
         const val DEFAULT_LOOP_WINDOW_MS = 10_000L
         const val DEFAULT_MAX_UI_TEXT_LEN = 200
         const val REDACTED_PASSWORD_LABEL = "[REDACTED]"
@@ -811,14 +831,19 @@ class SafetyPolicyEngine(
             TOOL_PRESS_SYSTEM_KEY
         )
 
-        private val LOOP_GUARDED_TOOLS = setOf(
+        private val STRICT_LOOP_GUARDED_TOOLS = setOf(
             TOOL_TAP,
             TOOL_DOUBLE_TAP,
             TOOL_LONG_PRESS,
-            TOOL_SWIPE,
-            TOOL_SCROLL,
             TOOL_PRESS_SYSTEM_KEY
         )
+
+        private val SCROLL_LOOP_GUARDED_TOOLS = setOf(
+            TOOL_SCROLL,
+            TOOL_SWIPE
+        )
+
+        private val LOOP_GUARDED_TOOLS = STRICT_LOOP_GUARDED_TOOLS + SCROLL_LOOP_GUARDED_TOOLS
 
         private val TAP_LABEL_ARG_KEYS = listOf(
             "target_label", "label", "target", "target_text", "text", "element", "description"

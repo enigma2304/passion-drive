@@ -457,6 +457,107 @@ class SafetyPolicyEngineTest {
         assertEquals(SafetyDecisionType.ALLOW, afterWindow.decision)
     }
 
+    @Test
+    fun scrollLoopGuard_allowsNineConsecutiveScrollsAndPromptsAtTenWhileTapPromptsAtFour() {
+        fakeTimeMs = 600_000L
+        val engine = newEngine()
+        val settings = AppSettings()
+
+        // First 9 consecutive scrolls within 10s are allowed
+        repeat(9) { step ->
+            fakeTimeMs += 500L
+            val verdict = engine.evaluateToolCall(
+                toolName = "scroll",
+                args = mapOf("direction" to "down"),
+                activePackage = "com.android.chrome",
+                settings = settings
+            )
+            assertEquals("Scroll #${step + 1} should be allowed", SafetyDecisionType.ALLOW, verdict.decision)
+        }
+
+        // 10th consecutive scroll within 10s triggers confirmation
+        fakeTimeMs += 500L
+        val tenthScroll = engine.evaluateToolCall(
+            toolName = "scroll",
+            args = mapOf("direction" to "down"),
+            activePackage = "com.android.chrome",
+            settings = settings
+        )
+        assertEquals(SafetyDecisionType.REQUIRE_CONFIRMATION, tenthScroll.decision)
+
+        // Meanwhile, strict stuck-tap guard still prompts at 4 consecutive taps
+        repeat(3) { step ->
+            fakeTimeMs += 500L
+            val verdict = engine.evaluateToolCall(
+                toolName = "tap",
+                args = mapOf("x" to "400", "y" to "400"),
+                activePackage = "com.android.chrome",
+                settings = settings
+            )
+            assertEquals("Tap #${step + 1} should be allowed", SafetyDecisionType.ALLOW, verdict.decision)
+        }
+        fakeTimeMs += 500L
+        val fourthTap = engine.evaluateToolCall(
+            toolName = "tap",
+            args = mapOf("x" to "400", "y" to "400"),
+            activePackage = "com.android.chrome",
+            settings = settings
+        )
+        assertEquals(SafetyDecisionType.REQUIRE_CONFIRMATION, fourthTap.decision)
+    }
+
+    @Test
+    fun clearLoopHistory_resetsLoopStreakWithoutResettingRateLimiter() {
+        fakeTimeMs = 700_000L
+        val engine = newEngine()
+        val settings = AppSettings()
+
+        // Populate rate limiter with 10 recorded mutating actions
+        repeat(10) { engine.recordAction("scroll") }
+        assertEquals(10, engine.currentActionCountInWindow())
+
+        // Trigger the 10-scroll loop guard
+        repeat(9) {
+            fakeTimeMs += 200L
+            assertEquals(
+                SafetyDecisionType.ALLOW,
+                engine.evaluateToolCall("scroll", mapOf("direction" to "down"), "com.android.chrome", settings).decision
+            )
+        }
+        fakeTimeMs += 200L
+        assertEquals(
+            SafetyDecisionType.REQUIRE_CONFIRMATION,
+            engine.evaluateToolCall("scroll", mapOf("direction" to "down"), "com.android.chrome", settings).decision
+        )
+
+        // Clear only loop history (simulating user approval)
+        engine.clearLoopHistory()
+
+        // Sliding-window rate limiter count MUST remain intact
+        assertEquals(10, engine.currentActionCountInWindow())
+
+        // Next scroll starts with a fresh runway (immediately allowed)
+        fakeTimeMs += 200L
+        val nextScroll = engine.evaluateToolCall(
+            toolName = "scroll",
+            args = mapOf("direction" to "down"),
+            activePackage = "com.android.chrome",
+            settings = settings
+        )
+        assertEquals(SafetyDecisionType.ALLOW, nextScroll.decision)
+
+        // Rate limiter still enforces the 45/min cap (35 more brings total to 45)
+        repeat(35) { engine.recordAction("scroll") }
+        assertEquals(45, engine.currentActionCountInWindow())
+        val rateBlocked = engine.evaluateToolCall(
+            toolName = "scroll",
+            args = mapOf("direction" to "up"),
+            activePackage = "com.android.chrome",
+            settings = settings
+        )
+        assertEquals(SafetyDecisionType.BLOCK, rateBlocked.decision)
+    }
+
     // -------------------------------------------------------------------------
     // Layer 7: Prompt-injection sanitizer
     // -------------------------------------------------------------------------

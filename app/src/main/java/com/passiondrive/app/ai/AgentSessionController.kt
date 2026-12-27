@@ -22,7 +22,9 @@ import com.passiondrive.app.core.model.Speaker
 import com.passiondrive.app.core.model.ToolExecutionResult
 import com.passiondrive.app.core.model.TranscriptEntry
 import com.passiondrive.app.core.util.CoordinateMapper
+import com.passiondrive.app.platform.AndroidDeviceController
 import com.passiondrive.app.platform.ScreenCaptureManager
+import com.passiondrive.app.security.SafetyPolicyEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -44,6 +46,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 /**
  * Central real-time AI session orchestrator for Passion Drive.
@@ -311,6 +314,9 @@ class AgentSessionController(
     }
 
     override fun respondToConfirmation(callId: String, approved: Boolean) {
+        if (approved) {
+            runCatching { (safetyPolicy as? SafetyPolicyEngine)?.clearLoopHistory() }
+        }
         val deferred = pendingConfirmations.remove(callId)
         if (deferred != null && !deferred.isCompleted) {
             deferred.complete(approved)
@@ -384,9 +390,19 @@ class AgentSessionController(
         }
 
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var lastMicEmitMs = 0L
+            var lastEmittedMicLevel = 0f
             audioIO.micLevelFlow.collect { level ->
-                if (isSessionActive) {
-                    updateState { it.copy(micLevel = level.coerceIn(0f, 1f)) }
+                if (!isSessionActive) return@collect
+                val clamped = level.coerceIn(0f, 1f)
+                val nowMs = System.currentTimeMillis()
+                val elapsedMs = nowMs - lastMicEmitMs
+                val droppingToZero = clamped == 0f && lastEmittedMicLevel > 0f
+                val significantDelta = abs(clamped - lastEmittedMicLevel) >= MIC_LEVEL_MIN_DELTA
+                if ((elapsedMs >= MIC_LEVEL_THROTTLE_MS && significantDelta) || droppingToZero) {
+                    lastMicEmitMs = nowMs
+                    lastEmittedMicLevel = clamped
+                    updateState { it.copy(micLevel = clamped) }
                 }
             }
         }
@@ -983,12 +999,37 @@ class AgentSessionController(
                         )
                     )
                 }
-                deviceController.swipe(sx, sy, ex, ey, durationMs).toDispatchOutcome()
+                val swipeResult = deviceController.swipe(sx, sy, ex, ey, durationMs)
+                if (swipeResult.success) {
+                    delay(POST_SCROLL_SETTLE_DELAY_MS)
+                    runCatching { (screenCapture as? ScreenCaptureManager)?.requestImmediateFrame() }
+                }
+                swipeResult.toDispatchOutcome()
             }
 
             PassionToolRegistry.TOOL_SCROLL -> {
                 val direction = (call.stringArg("direction") ?: "down").lowercase()
-                deviceController.scroll(direction).toDispatchOutcome()
+                val amount = when (call.stringArg("distance")?.lowercase()) {
+                    "small" -> SCROLL_DISTANCE_SMALL
+                    "medium" -> SCROLL_DISTANCE_MEDIUM
+                    "large" -> SCROLL_DISTANCE_LARGE
+                    else -> call.floatArg("amount")?.coerceIn(0.15f, 0.85f) ?: SCROLL_DISTANCE_MEDIUM
+                }
+                val speed = when (call.stringArg("speed")?.lowercase()) {
+                    "gentle" -> "gentle"
+                    "fast" -> "fast"
+                    else -> "normal"
+                }
+                val scrollResult = if (deviceController is AndroidDeviceController) {
+                    deviceController.scroll(direction, amount, speed)
+                } else {
+                    deviceController.scroll(direction, amount)
+                }
+                if (scrollResult.success) {
+                    delay(POST_SCROLL_SETTLE_DELAY_MS)
+                    runCatching { (screenCapture as? ScreenCaptureManager)?.requestImmediateFrame() }
+                }
+                scrollResult.toDispatchOutcome()
             }
 
             PassionToolRegistry.TOOL_TYPE_TEXT -> {
@@ -1419,6 +1460,12 @@ class AgentSessionController(
         private const val TAG = "AgentSessionController"
         private const val MAX_TRANSCRIPT_ENTRIES = 200
         private const val MAX_AUDIT_ENTRIES = 200
+        private const val MIC_LEVEL_THROTTLE_MS = 80L
+        private const val MIC_LEVEL_MIN_DELTA = 0.03f
+        private const val POST_SCROLL_SETTLE_DELAY_MS = 180L
+        private const val SCROLL_DISTANCE_SMALL = 0.28f
+        private const val SCROLL_DISTANCE_MEDIUM = 0.50f
+        private const val SCROLL_DISTANCE_LARGE = 0.72f
         private val HEX_COLOR_REGEX = Regex("""^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$""")
         private val NO_LEADING_SPACE_CHARS = setOf('.', ',', '!', '?', ';', ':', '\'', '"', ')', ']')
         private val SCREEN_CONTEXT_TOOLS = setOf(
