@@ -1,6 +1,8 @@
 package com.passiondrive.app.ai
 
 import android.util.Log
+import com.passiondrive.app.BuildConfig
+import com.passiondrive.app.core.ServiceLocator
 import com.passiondrive.app.core.contract.AudioIO
 import com.passiondrive.app.core.contract.CredentialStore
 import com.passiondrive.app.core.contract.DeviceController
@@ -116,6 +118,44 @@ class AgentSessionController(
     override fun startSession(modeOverride: AgentMode?) {
         val settings = settingsStore.settingsFlow.value
         val mode = modeOverride ?: settings.mode
+
+        val remoteCfg = ServiceLocator.telemetryClient?.remoteConfigFlow?.value
+        if (remoteCfg?.remoteKillSwitch == true) {
+            val reason = remoteCfg.killSwitchReason.ifBlank {
+                "Sessions are temporarily paused by the Passion Drive administrator."
+            }
+            updateState {
+                it.copy(
+                    sessionState = SessionState.ERROR,
+                    mode = mode,
+                    statusMessage = "Paused by administrator",
+                    errorMessage = reason
+                )
+            }
+            appendTranscript(Speaker.SYSTEM, reason)
+            ServiceLocator.telemetryClient?.sendLogAsync(
+                level = "WARN",
+                category = "POLICY",
+                code = "START_BLOCKED_KILL_SWITCH",
+                message = reason
+            )
+            return
+        }
+
+        if (remoteCfg != null && remoteCfg.minSupportedVersionCode > BuildConfig.VERSION_CODE) {
+            val latest = remoteCfg.latestVersion.ifBlank { "the latest release" }
+            val message = "Update required: please install Passion Drive v$latest to continue."
+            updateState {
+                it.copy(
+                    sessionState = SessionState.ERROR,
+                    mode = mode,
+                    statusMessage = "Update required",
+                    errorMessage = message
+                )
+            }
+            appendTranscript(Speaker.SYSTEM, message)
+            return
+        }
 
         if (mode == AgentMode.GEMINI_LIVE) {
             val apiKey = credentialStore.getApiKey()?.trim()

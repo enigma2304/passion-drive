@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val sessionState by viewModel.sessionState.collectAsStateWithLifecycle()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val remoteConfig by viewModel.remoteConfig.collectAsStateWithLifecycle()
             val permissions by viewModel.permissions.collectAsStateWithLifecycle()
             val hasApiKey by viewModel.hasApiKey.collectAsStateWithLifecycle()
             val maskedApiKey by viewModel.maskedApiKey.collectAsStateWithLifecycle()
@@ -185,6 +186,7 @@ class MainActivity : ComponentActivity() {
                             TAB_DRIVE -> HomeScreen(
                                 sessionState = sessionState,
                                 settings = settings,
+                                remoteConfig = remoteConfig,
                                 permissions = permissions,
                                 hasApiKey = hasApiKey,
                                 onLaunchClicked = {
@@ -227,6 +229,7 @@ class MainActivity : ComponentActivity() {
                                 hasApiKey = hasApiKey,
                                 maskedApiKey = maskedApiKey,
                                 apiKeyFeedback = apiKeyFeedback,
+                                anonymousInstallIdPrefix = viewModel.anonymousInstallIdPrefix,
                                 onSaveApiKey = { viewModel.saveApiKey(it) },
                                 onTestApiKey = { viewModel.testApiKey(it) },
                                 onClearApiKey = { viewModel.clearApiKey() },
@@ -237,6 +240,7 @@ class MainActivity : ComponentActivity() {
                                 onConfirmHighRiskChanged = { viewModel.setConfirmHighRiskActions(it) },
                                 onAutoPauseSensitiveChanged = { viewModel.setAutoPauseSensitiveApps(it) },
                                 onShowCaptionsChanged = { viewModel.setShowFloatingCaptions(it) },
+                                onTelemetryEnabledChanged = { viewModel.setTelemetryEnabled(it) },
                                 onAccentSelected = { viewModel.setOverlayAccentHex(it) },
                                 onAddProtectedPackage = { viewModel.addProtectedPackage(it) },
                                 onRemoveProtectedPackage = { viewModel.removeProtectedPackage(it) }
@@ -272,6 +276,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshPermissions()
         viewModel.refreshApiKeyState()
+        viewModel.refreshRemoteConfig()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -298,6 +303,20 @@ class MainActivity : ComponentActivity() {
     private fun initiateSessionStart(onNeedAccessibilityDisclosure: () -> Unit) {
         viewModel.refreshPermissions()
         viewModel.refreshApiKeyState()
+        val remoteCfg = viewModel.remoteConfig.value
+        if (remoteCfg.remoteKillSwitch) {
+            val reason = remoteCfg.killSwitchReason.ifBlank {
+                "Sessions are temporarily paused by the administrator."
+            }
+            snackbarEvents.trySend(reason)
+            return
+        }
+        if (remoteCfg.minSupportedVersionCode > BuildConfig.VERSION_CODE) {
+            val latest = remoteCfg.latestVersion.ifBlank { "latest" }
+            snackbarEvents.trySend("Please update Passion Drive to v$latest to start a session.")
+            return
+        }
+
         val currentSettings = viewModel.settings.value
         val currentPerms = viewModel.permissions.value
 

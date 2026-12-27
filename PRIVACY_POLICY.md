@@ -1,6 +1,6 @@
 # Passion Drive — Privacy Policy
 
-**Effective Date:** December 24, 2026  
+**Effective Date:** December 27, 2026  
 **Application ID:** `com.passiondrive.app`  
 **Minimum Android SDK:** API 29 (Android 10) | **Target SDK:** API 35 (Android 15)
 
@@ -8,14 +8,19 @@ Passion Drive is an on-device multimodal AI assistant for Android that sees your
 
 ---
 
-## 1. Zero Backend & Zero Server Retention by Passion Drive
+## 1. Direct Gemini Connection & Opt-In Zero-PII Diagnostics
 
-Passion Drive operates **without any Passion Drive backend servers, analytics SDKs, crash-upload brokers, or cloud databases**:
+Passion Drive separates your private live AI sessions from minimal operational health telemetry:
 
 - **Direct Device-to-Google Connection:** When you run a live session in **Gemini Live Mode**, your Android device connects directly over encrypted TLS/WSS (`usesCleartextTraffic="false"`) to the Google Gemini Live API using **your own user-supplied Gemini API key**.
-- **Zero Retention by Passion Drive:** Passion Drive does **not** receive, proxy, store, sell, or log your voice audio, screen frames, UI hierarchies, transcripts, or API key on any Passion Drive infrastructure.
+- **Zero Retention of Private Content:** Passion Drive servers **never** receive, proxy, store, sell, or log your voice audio, screen frames, UI hierarchies, transcripts, or Gemini API key.
+- **Opt-In Zero-PII Diagnostics & Crash Reporting:** To help detect crashes and enforce emergency remote safety notices (such as critical security pauses or minimum-version alerts), Passion Drive supports opt-in anonymous diagnostics (`https://passion-drive-ops.cloud.run`). When enabled in **Settings → Anonymous Diagnostics & Crash Reports**, the app sends only:
+  - A randomly generated per-install UUID (never your Google account, email, phone number, IMEI, or Android ID)
+  - App version, Android OS version, device model name, selected mode, and boolean permission readiness flags
+  - Redacted uncaught crash stack traces and high-level session lifecycle/error codes scrubbed locally via `LogRedactor` before leaving your device
+- **Full User Opt-Out:** Turning off **Anonymous Diagnostics & Crash Reports** in Settings immediately halts all outbound telemetry and crash uploads.
 - **Third-Party Processing (Google Gemini API):** When Gemini Live Mode is active, audio, screen frames, and sanitized UI context are transmitted directly to Google's Gemini API under Google's applicable API Terms of Service and Privacy Policy (https://ai.google.dev/gemini-api/terms and https://policies.google.com/privacy).
-- **100% Offline Guarantee (Local Command Mode):** When you select **Local Offline Mode** (`AgentMode.LOCAL_OFFLINE`), Passion Drive makes **zero network connections**. All command parsing and device actions execute strictly on your device.
+- **Offline Command Mode:** When you select **Local Offline Mode** (`AgentMode.LOCAL_OFFLINE`) with diagnostics disabled, Passion Drive makes **zero network connections**. All command parsing and device actions execute strictly on your device.
 
 ---
 

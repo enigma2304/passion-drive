@@ -10,6 +10,7 @@ import com.passiondrive.app.core.contract.ScreenCaptureSource
 import com.passiondrive.app.core.contract.SessionOrchestrator
 import com.passiondrive.app.core.contract.SettingsStore
 import com.passiondrive.app.core.settings.AppSettingsRepository
+import com.passiondrive.app.telemetry.TelemetryClient
 
 /**
  * Thread-safe application-scoped service locator holding shared module instances.
@@ -48,6 +49,9 @@ object ServiceLocator {
 
     @Volatile
     private var _sessionOrchestrator: SessionOrchestrator? = null
+
+    @Volatile
+    private var _telemetryClient: TelemetryClient? = null
 
     val isInitialized: Boolean
         get() = appContext != null
@@ -92,6 +96,9 @@ object ServiceLocator {
 
     val sessionOrchestrator: SessionOrchestrator?
         get() = _sessionOrchestrator
+
+    val telemetryClient: TelemetryClient?
+        get() = _telemetryClient
 
     fun requireCredentialStore(): CredentialStore =
         _credentialStore ?: error("CredentialStore has not been registered in ServiceLocator.")
@@ -146,6 +153,10 @@ object ServiceLocator {
         synchronized(lock) { _sessionOrchestrator = orchestrator }
     }
 
+    fun registerTelemetryClient(client: TelemetryClient) {
+        synchronized(lock) { _telemetryClient = client }
+    }
+
     /**
      * Resets all registered services. Intended strictly for unit/instrumentation tests.
      */
@@ -160,6 +171,7 @@ object ServiceLocator {
             _audioIO = null
             _overlayController = null
             _sessionOrchestrator = null
+            _telemetryClient = null
         }
     }
 }

@@ -76,12 +76,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.ui.platform.LocalContext
+import com.passiondrive.app.BuildConfig
 import com.passiondrive.app.core.model.AgentMode
 import com.passiondrive.app.core.model.AppSettings
 import com.passiondrive.app.core.model.PermissionStatus
 import com.passiondrive.app.core.model.SessionState
 import com.passiondrive.app.core.model.SessionUiState
 import com.passiondrive.app.core.model.Speaker
+import com.passiondrive.app.telemetry.RemoteRuntimeConfig
 import com.passiondrive.app.ui.components.PassionCard
 import com.passiondrive.app.ui.components.SessionStatusPill
 import com.passiondrive.app.ui.components.VoiceWaveformBar
@@ -107,6 +115,7 @@ import com.passiondrive.app.ui.theme.parseHexColor
 fun HomeScreen(
     sessionState: SessionUiState,
     settings: AppSettings,
+    remoteConfig: RemoteRuntimeConfig = RemoteRuntimeConfig(),
     permissions: PermissionStatus,
     hasApiKey: Boolean,
     onLaunchClicked: () -> Unit,
@@ -122,8 +131,14 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenActivity: () -> Unit
 ) {
+    val context = LocalContext.current
     val accent = parseHexColor(settings.overlayAccentHex, PassionCrimson)
     val isLive = sessionState.sessionState.isLiveActive()
+    val isUpdateRequired = remoteConfig.minSupportedVersionCode > BuildConfig.VERSION_CODE
+    val isUpdateAvailable = !isUpdateRequired &&
+        remoteConfig.latestVersion.isNotBlank() &&
+        isNewerVersionName(remoteConfig.latestVersion, BuildConfig.VERSION_NAME)
+    val isStartBlocked = remoteConfig.remoteKillSwitch || isUpdateRequired
     var quickCommand by rememberSaveable { mutableStateOf("") }
 
     LazyColumn(
@@ -165,6 +180,146 @@ fun HomeScreen(
             }
         }
 
+        // Remote Kill Switch Banner
+        if (remoteConfig.remoteKillSwitch) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = DangerRed.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = DangerRed,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Remote Safety Pause Active",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(0xFFFCA5A5),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = remoteConfig.killSwitchReason.ifBlank {
+                                    "Sessions are temporarily paused by the Passion Drive administrator."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Maintenance / Broadcast Banner
+        if (remoteConfig.maintenanceBanner.isNotBlank()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ElectricAmber.copy(alpha = 0.13f),
+                    border = BorderStroke(1.dp, ElectricAmber.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Campaign,
+                            contentDescription = null,
+                            tint = ElectricAmber,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = remoteConfig.maintenanceBanner,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Update Required / Update Available Banner
+        if (isUpdateRequired || isUpdateAvailable) {
+            item {
+                val apkUrl = remoteConfig.latestApkUrl.trim()
+                val canOpenUrl = apkUrl.startsWith("https://")
+                val bannerColor = if (isUpdateRequired) DangerRed else SkyCyan
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .then(
+                            if (canOpenUrl) {
+                                Modifier.clickable {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    shape = RoundedCornerShape(16.dp),
+                    color = bannerColor.copy(alpha = 0.13f),
+                    border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = bannerColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isUpdateRequired) {
+                                    "Update Required (v${remoteConfig.latestVersion.ifBlank { "latest" }})"
+                                } else {
+                                    "Update Available: v${remoteConfig.latestVersion}"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (canOpenUrl) {
+                                    "Tap to download the latest signed Passion Drive APK."
+                                } else {
+                                    "Please install the latest release from GitHub."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        if (canOpenUrl) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = "Download update",
+                                tint = bannerColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Hero Live Control Orb Card
         item {
             PassionCard(
@@ -178,7 +333,7 @@ fun HomeScreen(
                     LiveLaunchOrb(
                         isLive = isLive,
                         sessionState = sessionState.sessionState,
-                        accentColor = accent,
+                        accentColor = if (!isLive && isStartBlocked) TextMuted else accent,
                         onClick = { if (isLive) onStopClicked() else onLaunchClicked() }
                     )
 
@@ -905,4 +1060,17 @@ private fun TipRow(
             )
         }
     }
+}
+
+private fun isNewerVersionName(remote: String, current: String): Boolean {
+    val rParts = remote.trim().removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
+    val cParts = current.trim().removePrefix("v").split('.').mapNotNull { it.toIntOrNull() }
+    if (rParts.isEmpty() || cParts.isEmpty()) return false
+    val maxLen = maxOf(rParts.size, cParts.size)
+    for (i in 0 until maxLen) {
+        val r = rParts.getOrElse(i) { 0 }
+        val c = cParts.getOrElse(i) { 0 }
+        if (r != c) return r > c
+    }
+    return false
 }

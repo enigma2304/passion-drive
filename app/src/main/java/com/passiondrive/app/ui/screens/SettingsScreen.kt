@@ -110,6 +110,7 @@ fun SettingsScreen(
     hasApiKey: Boolean,
     maskedApiKey: String,
     apiKeyFeedback: String?,
+    anonymousInstallIdPrefix: String = "",
     onSaveApiKey: (String) -> Unit,
     onTestApiKey: (String?) -> Unit,
     onClearApiKey: () -> Unit,
@@ -120,6 +121,7 @@ fun SettingsScreen(
     onConfirmHighRiskChanged: (Boolean) -> Unit,
     onAutoPauseSensitiveChanged: (Boolean) -> Unit,
     onShowCaptionsChanged: (Boolean) -> Unit,
+    onTelemetryEnabledChanged: (Boolean) -> Unit = {},
     onAccentSelected: (String) -> Unit,
     onAddProtectedPackage: (String) -> Unit,
     onRemoveProtectedPackage: (String) -> Unit
@@ -583,6 +585,20 @@ fun SettingsScreen(
                     accent = SkyCyan,
                     onCheckedChange = onShowCaptionsChanged
                 )
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
+                SettingsSwitchRow(
+                    title = "Anonymous Diagnostics & Crash Reports",
+                    subtitle = buildString {
+                        append("Share opt-in zero-PII app health & redacted crash traces")
+                        if (anonymousInstallIdPrefix.isNotBlank()) {
+                            append(" (ID: $anonymousInstallIdPrefix…)")
+                        }
+                        append(". Never uploads screenshots, transcripts, or API keys.")
+                    },
+                    checked = settings.telemetryEnabled,
+                    accent = SkyCyan,
+                    onCheckedChange = onTelemetryEnabledChanged
+                )
 
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
@@ -779,6 +795,7 @@ fun SettingsScreen(
                     text = "• Hardware-backed Android Keystore encryption for your Gemini API key.\n" +
                         "• Screen capture (MediaProjection) and Accessibility actions run strictly during user-started sessions.\n" +
                         "• Password nodes are automatically redacted and sensitive banking/authenticator apps pause streaming.\n" +
+                        "• Opt-in zero-PII diagnostics & crash reports can be turned off anytime above.\n" +
                         "• Instant STOP overlay button & double-press Volume Down hardware kill-switch.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary

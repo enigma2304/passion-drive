@@ -70,7 +70,11 @@ class AppSettingsRepository(context: Context) : SettingsStore {
                 ),
                 overlayAccentHex = prefs.getString(KEY_OVERLAY_ACCENT, defaults.overlayAccentHex)
                     ?.takeIf { it.isNotBlank() } ?: defaults.overlayAccentHex,
-                protectedPackages = protectedSet
+                protectedPackages = protectedSet,
+                telemetryEnabled = prefs.getBoolean(
+                    KEY_TELEMETRY_ENABLED,
+                    defaults.telemetryEnabled
+                )
             )
         )
     }
@@ -87,6 +91,7 @@ class AppSettingsRepository(context: Context) : SettingsStore {
             .putBoolean(KEY_SHOW_FLOATING_CAPTIONS, settings.showFloatingCaptions)
             .putString(KEY_OVERLAY_ACCENT, settings.overlayAccentHex)
             .putStringSet(KEY_PROTECTED_PACKAGES, settings.protectedPackages.toSet())
+            .putBoolean(KEY_TELEMETRY_ENABLED, settings.telemetryEnabled)
             .apply()
     }
 
@@ -113,6 +118,7 @@ class AppSettingsRepository(context: Context) : SettingsStore {
         private const val KEY_SHOW_FLOATING_CAPTIONS = "show_floating_captions"
         private const val KEY_OVERLAY_ACCENT = "overlay_accent_hex"
         private const val KEY_PROTECTED_PACKAGES = "protected_packages"
+        private const val KEY_TELEMETRY_ENABLED = "telemetry_enabled"
 
         const val MIN_SCREEN_FPS = 0.25f
         const val MAX_SCREEN_FPS = 5.0f

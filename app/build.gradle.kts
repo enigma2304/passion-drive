@@ -38,8 +38,13 @@ android {
         applicationId = "com.passiondrive.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
+
+        val telemetryUrl = (project.findProperty("passionTelemetryUrl") as? String)
+            ?.takeIf { it.isNotBlank() }
+            ?: "https://passion-drive-ops.cloud.run"
+        buildConfigField("String", "TELEMETRY_BASE_URL", "\"$telemetryUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

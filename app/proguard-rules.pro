@@ -4,8 +4,9 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Core domain models (shared contracts & serialization DTOs)
+# Core domain & telemetry models (shared contracts & serialization DTOs)
 -keep class com.passiondrive.app.core.model.** { *; }
+-keep class com.passiondrive.app.telemetry.** { *; }
 
 # Android platform entry points
 -keep public class com.passiondrive.app.PassionDriveApp { *; }

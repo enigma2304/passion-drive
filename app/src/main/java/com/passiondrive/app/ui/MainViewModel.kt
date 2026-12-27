@@ -12,6 +12,7 @@ import com.passiondrive.app.core.model.SessionUiState
 import com.passiondrive.app.platform.PassionDriveForegroundService
 import com.passiondrive.app.platform.PassionQuickSettingsTile
 import com.passiondrive.app.security.LogRedactor
+import com.passiondrive.app.telemetry.RemoteRuntimeConfig
 import com.passiondrive.app.widget.PassionDriveWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +23,8 @@ import kotlinx.coroutines.launch
  * Primary ViewModel powering the Passion Drive Compose interface.
  *
  * Bridges [ServiceLocator.sessionOrchestrator], [ServiceLocator.settingsStore],
- * [ServiceLocator.credentialStore], and Android permission readiness into reactive StateFlows.
+ * [ServiceLocator.credentialStore], [ServiceLocator.telemetryClient], and Android
+ * permission readiness into reactive StateFlows.
  */
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -30,6 +32,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val sessionState: StateFlow<SessionUiState> = _sessionState.asStateFlow()
 
     val settings: StateFlow<AppSettings> = ServiceLocator.settingsStore.settingsFlow
+
+    private val fallbackRemoteConfig = MutableStateFlow(RemoteRuntimeConfig())
+    val remoteConfig: StateFlow<RemoteRuntimeConfig>
+        get() = ServiceLocator.telemetryClient?.remoteConfigFlow ?: fallbackRemoteConfig
+
+    val anonymousInstallIdPrefix: String
+        get() = ServiceLocator.telemetryClient?.installId?.take(8).orEmpty()
 
     private val _permissions = MutableStateFlow(PermissionChecker.inspect(application))
     val permissions: StateFlow<PermissionStatus> = _permissions.asStateFlow()
@@ -46,6 +55,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         refreshApiKeyState()
         refreshPermissions()
+        refreshRemoteConfig()
 
         val orchestrator = ServiceLocator.sessionOrchestrator
         if (orchestrator != null) {
@@ -150,6 +160,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAutoPauseSensitiveApps(enabled: Boolean) {
         ServiceLocator.settingsStore.updateSettings { it.copy(autoPauseSensitiveApps = enabled) }
+    }
+
+    fun refreshRemoteConfig() {
+        ServiceLocator.telemetryClient?.refreshRemoteConfigAsync()
+    }
+
+    fun setTelemetryEnabled(enabled: Boolean) {
+        ServiceLocator.settingsStore.updateSettings { it.copy(telemetryEnabled = enabled) }
+        if (enabled) {
+            val perms = PermissionChecker.inspect(getApplication())
+            ServiceLocator.telemetryClient?.sendHeartbeatAsync(
+                mode = settings.value.mode,
+                accessibilityEnabled = perms.accessibilityEnabled,
+                overlayEnabled = perms.overlayEnabled
+            )
+        }
     }
 
     fun setShowFloatingCaptions(enabled: Boolean) {
