@@ -3,7 +3,7 @@
     <string name="app_name">Passion Drive</string>
     <string name="accessibility_service_label">Passion Drive Agent Control</string>
     <string name="accessibility_service_summary">Allows Passion Drive to inspect on-screen UI elements and perform touch gestures when a live session is active.</string>
-    <string name="accessibility_service_description">Passion Drive uses Android Accessibility Services strictly during user-initiated live sessions to read non-sensitive UI hierarchy metadata, execute requested taps, swipes, and text input, and support hardware emergency stop (double-press Volume Down). Sensitive apps such as password managers and banking apps are automatically paused by default.</string>
+    <string name="accessibility_service_description">Passion Drive uses Android Accessibility Services strictly during user-initiated live sessions to read non-sensitive UI hierarchy metadata and execute requested taps, swipes, and text input. It never intercepts hardware keystrokes, automatically pauses and hides overlays in banking and UPI apps, and supports Payment-Safe Auto-Sleep to disable itself when idle.</string>
     <string name="qs_tile_label">Passion Drive</string>
     <string name="widget_name">Passion Drive</string>
     <string name="widget_description">Start or stop a live Passion Drive voice and screen-control session directly from your home screen.</string>

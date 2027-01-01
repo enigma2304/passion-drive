@@ -212,7 +212,15 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onOpenSettings = { selectedTab = TAB_SETTINGS },
-                                onOpenActivity = { selectedTab = TAB_ACTIVITY }
+                                onOpenActivity = { selectedTab = TAB_ACTIVITY },
+                                onPaymentSafeSleep = {
+                                    val slept = viewModel.sleepAccessibilityForPayments()
+                                    if (slept) {
+                                        snackbarEvents.trySend("Payment-Safe Mode: Accessibility disabled. Payment & banking apps are unblocked.")
+                                    } else {
+                                        PermissionChecker.openAccessibilitySettings(this@MainActivity)
+                                    }
+                                }
                             )
 
                             TAB_ACTIVITY -> ActivityScreen(
@@ -239,6 +247,7 @@ class MainActivity : ComponentActivity() {
                                 onSafetyGuardrailsChanged = { viewModel.setSafetyGuardrailsEnabled(it) },
                                 onConfirmHighRiskChanged = { viewModel.setConfirmHighRiskActions(it) },
                                 onAutoPauseSensitiveChanged = { viewModel.setAutoPauseSensitiveApps(it) },
+                                onAutoDisableAccessibilityChanged = { viewModel.setAutoDisableAccessibilityOnStop(it) },
                                 onShowCaptionsChanged = { viewModel.setShowFloatingCaptions(it) },
                                 onTelemetryEnabledChanged = { viewModel.setTelemetryEnabled(it) },
                                 onAccentSelected = { viewModel.setOverlayAccentHex(it) },

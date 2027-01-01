@@ -13,6 +13,7 @@ import com.passiondrive.app.core.contract.OverlayCallbacks
 import com.passiondrive.app.core.contract.OverlayController
 import com.passiondrive.app.core.model.PendingConfirmation
 import com.passiondrive.app.core.model.ScreenAnnotation
+import com.passiondrive.app.core.model.SessionState
 import com.passiondrive.app.core.model.SessionUiState
 
 /**
@@ -24,8 +25,10 @@ import com.passiondrive.app.core.model.SessionUiState
  * 3. [SafetyConfirmationView] — high-priority modal confirmation card for sensitive actions.
  *
  * Every WindowManager call executes strictly on the Main Looper, checks
- * [Settings.canDrawOverlays], and guards add/update/remove operations against
- * `WindowLeaked` and invalid-token exceptions.
+ * [Settings.canDrawOverlays], guards add/update/remove operations against
+ * `WindowLeaked` and invalid-token exceptions, and completely detaches ALL overlay
+ * windows while [SessionState.PAUSED_PRIVACY] is active so banking/UPI apps never
+ * trigger tapjacking (`FLAG_WINDOW_IS_OBSCURED`) blocks.
  */
 class AndroidOverlayController(context: Context) : OverlayController {
 
@@ -43,6 +46,8 @@ class AndroidOverlayController(context: Context) : OverlayController {
     private var controlBarView: FloatingControlBarView? = null
     private var controlBarParams: WindowManager.LayoutParams? = null
     private var isControlBarAttached = false
+    private var isOverlayRequested = false
+    private var isSuspendedForPrivacy = false
 
     private var confirmationView: SafetyConfirmationView? = null
     private var isConfirmationAttached = false
@@ -57,10 +62,19 @@ class AndroidOverlayController(context: Context) : OverlayController {
 
     override fun showControlBar() {
         runOnMain {
+            isOverlayRequested = true
+            if (latestState.sessionState == SessionState.PAUSED_PRIVACY) {
+                isSuspendedForPrivacy = true
+                removeConfirmationLocked()
+                removeControlBarLocked()
+                removeAnnotationLayerLocked()
+                return@runOnMain
+            }
             if (!canDrawOverlays()) {
                 Log.w(TAG, "Cannot show control bar: SYSTEM_ALERT_WINDOW not granted")
                 return@runOnMain
             }
+            isSuspendedForPrivacy = false
             ensureAnnotationLayerAttached()
             ensureControlBarAttached()
             applySettingsToControlBar()
@@ -70,6 +84,8 @@ class AndroidOverlayController(context: Context) : OverlayController {
 
     override fun hideControlBar() {
         runOnMain {
+            isOverlayRequested = false
+            isSuspendedForPrivacy = false
             dismissedCallIds.clear()
             removeConfirmationLocked()
             removeControlBarLocked()
@@ -80,6 +96,31 @@ class AndroidOverlayController(context: Context) : OverlayController {
     override fun updateState(state: SessionUiState) {
         runOnMain {
             latestState = state
+
+            // Detach ALL overlay windows immediately while inside banking/UPI/sensitive apps
+            // so Android's tapjacking protection (FLAG_WINDOW_IS_OBSCURED) never blocks payments.
+            if (state.sessionState == SessionState.PAUSED_PRIVACY) {
+                if (isControlBarAttached || isAnnotationAttached || isConfirmationAttached) {
+                    Log.i(TAG, "Privacy pause active; detaching all overlay windows for banking/UPI compatibility")
+                }
+                isSuspendedForPrivacy = isOverlayRequested
+                removeConfirmationLocked()
+                removeControlBarLocked()
+                removeAnnotationLayerLocked()
+                return@runOnMain
+            }
+
+            if (isSuspendedForPrivacy && isOverlayRequested &&
+                state.sessionState != SessionState.IDLE &&
+                state.sessionState != SessionState.ERROR
+            ) {
+                isSuspendedForPrivacy = false
+                if (canDrawOverlays()) {
+                    ensureAnnotationLayerAttached()
+                    ensureControlBarAttached()
+                }
+            }
+
             applySettingsToControlBar()
             controlBarView?.renderState(state)
 
@@ -101,6 +142,9 @@ class AndroidOverlayController(context: Context) : OverlayController {
 
     override fun showAnnotation(annotation: ScreenAnnotation) {
         runOnMain {
+            if (latestState.sessionState == SessionState.PAUSED_PRIVACY || isSuspendedForPrivacy) {
+                return@runOnMain
+            }
             if (!canDrawOverlays()) return@runOnMain
             ensureAnnotationLayerAttached()
             annotationView?.addAnnotation(annotation)
@@ -115,6 +159,9 @@ class AndroidOverlayController(context: Context) : OverlayController {
 
     override fun showConfirmation(confirmation: PendingConfirmation) {
         runOnMain {
+            if (latestState.sessionState == SessionState.PAUSED_PRIVACY || isSuspendedForPrivacy) {
+                return@runOnMain
+            }
             if (!canDrawOverlays()) {
                 Log.w(TAG, "Cannot show confirmation overlay: SYSTEM_ALERT_WINDOW not granted")
                 return@runOnMain

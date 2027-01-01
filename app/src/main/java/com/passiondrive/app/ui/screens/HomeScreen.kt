@@ -31,7 +31,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ScreenShare
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -80,6 +79,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.ui.platform.LocalContext
 import com.passiondrive.app.BuildConfig
@@ -129,7 +129,8 @@ fun HomeScreen(
     onRequestMicrophone: () -> Unit,
     onRequestNotifications: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenActivity: () -> Unit
+    onOpenActivity: () -> Unit,
+    onPaymentSafeSleep: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val accent = parseHexColor(settings.overlayAccentHex, PassionCrimson)
@@ -732,6 +733,59 @@ fun HomeScreen(
             }
         }
 
+        // Payment-Safe Mode 1-Tap Card (shown whenever Accessibility Service is currently active)
+        if (permissions.accessibilityEnabled) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = LiveEmerald.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, LiveEmerald.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = LiveEmerald,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Using UPI or Banking Apps?",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Put Accessibility to sleep in 1 tap so payment apps don't flag an active service.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Button(
+                            onClick = onPaymentSafeSleep,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LiveEmerald,
+                                contentColor = Color(0xFF04130C)
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "Sleep",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Quick Launch & Safety Shortcuts Card
         item {
             PassionCard {
@@ -756,10 +810,10 @@ fun HomeScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 TipRow(
-                    icon = Icons.AutoMirrored.Rounded.VolumeDown,
-                    tint = DangerRed,
-                    title = "Hardware Emergency Kill-Switch",
-                    body = "Double-press Volume Down at any moment to immediately halt all actions and streaming."
+                    icon = Icons.Rounded.Shield,
+                    tint = LiveEmerald,
+                    title = "Payment-Safe Auto-Sleep",
+                    body = "Accessibility automatically sleeps when sessions end, overlays detach in UPI/banking apps, and keystrokes are never intercepted."
                 )
             }
         }

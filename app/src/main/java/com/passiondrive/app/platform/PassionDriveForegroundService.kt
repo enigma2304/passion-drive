@@ -87,6 +87,12 @@ class PassionDriveForegroundService : Service() {
                 ServiceLocator.sessionOrchestrator?.stopSession("Stopped by user")
                 cleanupAndStopSelf()
             }
+            ACTION_PAYMENT_SAFE_SLEEP -> {
+                Log.i(TAG, "Payment-Safe Sleep requested from notification")
+                ServiceLocator.sessionOrchestrator?.stopSession("Payment-Safe Mode enabled")
+                PassionAccessibilityService.requestDisableService()
+                cleanupAndStopSelf()
+            }
             else -> {
                 Log.w(TAG, "Unknown service action: $action")
                 if (!_isRunning.value) {
@@ -362,6 +368,16 @@ class PassionDriveForegroundService : Service() {
             "Pause"
         }
 
+        val paymentSafeIntent = Intent(this, PassionDriveForegroundService::class.java).apply {
+            action = ACTION_PAYMENT_SAFE_SLEEP
+        }
+        val paymentSafePendingIntent = PendingIntent.getService(
+            this,
+            REQ_PAYMENT_SAFE_SLEEP,
+            paymentSafeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_passion)
             .setContentTitle(getString(R.string.app_name))
@@ -374,6 +390,7 @@ class PassionDriveForegroundService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(0, "STOP", stopPendingIntent)
             .addAction(0, pauseActionLabel, pausePendingIntent)
+            .addAction(0, "Pay-Safe", paymentSafePendingIntent)
 
         if (contentPendingIntent != null) {
             builder.setContentIntent(contentPendingIntent)
@@ -452,11 +469,13 @@ class PassionDriveForegroundService : Service() {
         private const val REQ_OPEN_APP = 100
         private const val REQ_EMERGENCY_STOP = 101
         private const val REQ_TOGGLE_PAUSE = 102
+        private const val REQ_PAYMENT_SAFE_SLEEP = 103
 
         const val ACTION_START_LOCAL = "com.passiondrive.app.action.START_LOCAL"
         const val ACTION_START_PROJECTION = "com.passiondrive.app.action.START_PROJECTION"
         const val ACTION_STOP = "com.passiondrive.app.action.STOP"
         const val ACTION_EMERGENCY_STOP = "com.passiondrive.app.action.EMERGENCY_STOP"
+        const val ACTION_PAYMENT_SAFE_SLEEP = "com.passiondrive.app.action.PAYMENT_SAFE_SLEEP"
         const val ACTION_TOGGLE_PAUSE = "com.passiondrive.app.action.TOGGLE_PAUSE"
         const val ACTION_TOGGLE_MUTE = "com.passiondrive.app.action.TOGGLE_MUTE"
 

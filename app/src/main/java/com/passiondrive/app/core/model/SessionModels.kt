@@ -207,7 +207,8 @@ data class AppSettings(
     val showFloatingCaptions: Boolean = true,
     val overlayAccentHex: String = "#FF4D6D",
     val protectedPackages: Set<String> = emptySet(),
-    val telemetryEnabled: Boolean = true
+    val telemetryEnabled: Boolean = true,
+    val autoDisableAccessibilityOnStop: Boolean = true
 )
 
 /**

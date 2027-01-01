@@ -74,6 +74,10 @@ class AppSettingsRepository(context: Context) : SettingsStore {
                 telemetryEnabled = prefs.getBoolean(
                     KEY_TELEMETRY_ENABLED,
                     defaults.telemetryEnabled
+                ),
+                autoDisableAccessibilityOnStop = prefs.getBoolean(
+                    KEY_AUTO_DISABLE_A11Y_ON_STOP,
+                    defaults.autoDisableAccessibilityOnStop
                 )
             )
         )
@@ -92,6 +96,7 @@ class AppSettingsRepository(context: Context) : SettingsStore {
             .putString(KEY_OVERLAY_ACCENT, settings.overlayAccentHex)
             .putStringSet(KEY_PROTECTED_PACKAGES, settings.protectedPackages.toSet())
             .putBoolean(KEY_TELEMETRY_ENABLED, settings.telemetryEnabled)
+            .putBoolean(KEY_AUTO_DISABLE_A11Y_ON_STOP, settings.autoDisableAccessibilityOnStop)
             .apply()
     }
 
@@ -119,6 +124,7 @@ class AppSettingsRepository(context: Context) : SettingsStore {
         private const val KEY_OVERLAY_ACCENT = "overlay_accent_hex"
         private const val KEY_PROTECTED_PACKAGES = "protected_packages"
         private const val KEY_TELEMETRY_ENABLED = "telemetry_enabled"
+        private const val KEY_AUTO_DISABLE_A11Y_ON_STOP = "auto_disable_accessibility_on_stop"
 
         const val MIN_SCREEN_FPS = 0.25f
         const val MAX_SCREEN_FPS = 5.0f

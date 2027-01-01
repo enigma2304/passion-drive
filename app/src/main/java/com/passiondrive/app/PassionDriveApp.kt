@@ -7,6 +7,7 @@ import com.passiondrive.app.core.model.SessionState
 import com.passiondrive.app.overlay.AndroidOverlayController
 import com.passiondrive.app.platform.AndroidDeviceController
 import com.passiondrive.app.platform.AudioEngine
+import com.passiondrive.app.platform.PassionAccessibilityService
 import com.passiondrive.app.platform.PassionDriveForegroundService
 import com.passiondrive.app.platform.PassionQuickSettingsTile
 import com.passiondrive.app.platform.ScreenCaptureManager
@@ -86,8 +87,8 @@ class PassionDriveApp : Application() {
             overlayEnabled = startupPerms?.overlayEnabled ?: false
         )
 
-        // 5. Keep Quick Settings Tile, Home Screen Widget, Foreground Service, and opt-in
-        //    zero-PII session lifecycle telemetry synchronized across all state transitions.
+        // 5. Keep Quick Settings Tile, Home Screen Widget, Foreground Service, Payment-Safe
+        //    Auto-Sleep, and opt-in zero-PII telemetry synchronized across all state transitions.
         appScope.launch {
             var previousState: SessionState? = null
             var sessionStartedAtMs: Long? = null
@@ -127,10 +128,20 @@ class PassionDriveApp : Application() {
                                 ((System.currentTimeMillis() - started) / 1000L).toInt().coerceAtLeast(0)
                             } ?: 0
                             sessionStartedAtMs = null
+
+                            // Payment-Safe Auto-Sleep: automatically disable Accessibility Service
+                            // when a session finishes so UPI & banking apps are not blocked.
+                            if (ServiceLocator.settingsStore.settingsFlow.value.autoDisableAccessibilityOnStop &&
+                                PassionAccessibilityService.isServiceConnected()
+                            ) {
+                                PassionAccessibilityService.requestDisableService()
+                            }
+
+                            val postStopPerms = runCatching { PermissionChecker.inspect(this@PassionDriveApp) }.getOrNull()
                             telemetryClient.sendHeartbeatAsync(
                                 mode = mode,
-                                accessibilityEnabled = perms?.accessibilityEnabled ?: false,
-                                overlayEnabled = perms?.overlayEnabled ?: false,
+                                accessibilityEnabled = postStopPerms?.accessibilityEnabled ?: false,
+                                overlayEnabled = postStopPerms?.overlayEnabled ?: false,
                                 sessionDurationSec = durationSec
                             )
                             if (state == SessionState.ERROR) {

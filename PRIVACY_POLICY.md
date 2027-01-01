@@ -60,13 +60,13 @@ All persisted state stays exclusively inside Android's private app sandbox with 
 Passion Drive requests high-privilege Android permissions strictly to deliver core hands-free voice, vision, and device-automation features. Every permission is explicitly explained in-app before you grant it and can be revoked at any time in Android Settings.
 
 ### 4.1 AccessibilityService (`BIND_ACCESSIBILITY_SERVICE` — `PassionAccessibilityService`)
-> **Prominent Disclosure:** Passion Drive uses the Android `AccessibilityService` API to:
+> **Prominent Disclosure:** Passion Drive uses the Android `AccessibilityService` API strictly to:
 > 1. Read on-screen UI element structure (labels, bounding boxes, clickable/editable/password flags) so the assistant can locate controls accurately across screen sizes.
-> 2. Detect the foreground application package name so **Sensitive App Auto-Pause** automatically suspends screen sharing and blocks automation in banking, payment, password manager, and 2FA apps.
+> 2. Detect the foreground application package name so **Sensitive App Auto-Pause** automatically suspends screen sharing, detaches all overlays, and blocks automation in banking, UPI, payment, password manager, and 2FA apps.
 > 3. Inject user-requested gestures (`tap`, `double_tap`, `long_press`, `swipe`, `scroll`), text input, and system navigation keys (`home`, `back`, `recents`).
-> 4. Listen for the hardware **Volume-Down double-press** emergency kill switch (`canRequestFilterKeyEvents="true"`).
+> 4. Automatically disable itself via Android's `disableSelf()` (**Payment-Safe Auto-Sleep**) when your session ends so banking and UPI apps do not encounter an idle Accessibility Service.
 >
-> **What AccessibilityService NEVER does:** Passion Drive never reads or transmits password field contents (all `isPassword` nodes are redacted to `[REDACTED]`), never modifies Android Accessibility or security settings on its own, never operates silently in the background when no session is active, and never harvests personal data for advertising or analytics.
+> **What AccessibilityService NEVER does:** Passion Drive never intercepts or filters hardware keystrokes (`canRequestFilterKeyEvents` is not requested), never reads or transmits password field contents (all `isPassword` nodes are redacted to `[REDACTED]`), never modifies Android Accessibility or security settings on its own, never operates silently in the background when no session is active, and never harvests personal data for advertising or analytics.
 
 ### 4.2 Screen Capture (`MediaProjection` & `FOREGROUND_SERVICE_MEDIA_PROJECTION`)
 - Requested via Android's standard system screen-capture consent dialog (`MediaProjectionConsentActivity`) before each screen-sharing session.
@@ -79,9 +79,10 @@ Passion Drive requests high-privilege Android permissions strictly to deliver co
 
 ### 4.4 Display Over Other Apps (`SYSTEM_ALERT_WINDOW`)
 - Used to render the persistent floating control pill (including the always-accessible red **STOP** button), live captions, visual screen annotations (circles, boxes, arrows, tap ripples), and **Human-in-the-Loop Confirmation Dialogs** for high-risk actions.
+- All overlay windows are completely detached from `WindowManager` whenever a protected banking, UPI, wallet, or password-manager app enters the foreground.
 
 ### 4.5 Notifications (`POST_NOTIFICATIONS`) & Installed Launcher Apps (`<queries>`)
-- `POST_NOTIFICATIONS`: Required on Android 13+ to display the mandatory foreground service notification with quick **STOP** / **MUTE** controls.
+- `POST_NOTIFICATIONS`: Required on Android 13+ to display the mandatory foreground service notification with quick **STOP**, **Pause**, and **Pay-Safe** controls.
 - Scoped `<queries>` (`ACTION_MAIN` / `CATEGORY_LAUNCHER`): Used solely to resolve and launch apps you ask Passion Drive to open (no `QUERY_ALL_PACKAGES` permission is requested).
 
 ---
@@ -89,7 +90,8 @@ Passion Drive requests high-privilege Android permissions strictly to deliver co
 ## 5. User Controls & Data Deletion
 
 You remain in complete control at all times:
-- **Stop Immediately:** Tap the floating red **STOP** button, tap **STOP** in the foreground notification, double-press **Volume Down**, or revoke screen sharing from Android's status bar.
+- **Stop Immediately:** Tap the floating red **STOP** button, tap **STOP** or **Pay-Safe** in the foreground notification, or revoke screen sharing from Android's status bar.
+- **Payment-Safe Auto-Sleep:** Enabled by default so Passion Drive calls Android's `disableSelf()` when a session stops, or tap **Sleep Accessibility for Payments** anytime from the dashboard.
 - **Customize Protected Apps:** Add any package name to your personal blocklist in **Settings → Protected Apps**.
 - **Delete All Local Data:** Use **Settings → Clear API Key** and **Clear Logs**, or uninstall Passion Drive / clear app storage in Android Settings to permanently erase all local preferences and encrypted keystore material.
 

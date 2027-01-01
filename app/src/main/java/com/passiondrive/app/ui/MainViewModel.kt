@@ -178,6 +178,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAutoDisableAccessibilityOnStop(enabled: Boolean) {
+        ServiceLocator.settingsStore.updateSettings {
+            it.copy(autoDisableAccessibilityOnStop = enabled)
+        }
+    }
+
+    fun sleepAccessibilityForPayments(): Boolean {
+        val orchestrator = ServiceLocator.sessionOrchestrator
+        val currentState = orchestrator?.uiState?.value?.sessionState
+        if (currentState != null && currentState != SessionState.IDLE && currentState != SessionState.ERROR) {
+            orchestrator.stopSession("Payment-Safe Mode enabled")
+            PassionDriveForegroundService.stop(getApplication())
+        }
+        val disabled = com.passiondrive.app.platform.PassionAccessibilityService.requestDisableService()
+        refreshPermissions()
+        PassionQuickSettingsTile.requestTileUpdate(getApplication())
+        runCatching { PassionDriveWidgetProvider.updateAllWidgets(getApplication()) }
+        return disabled
+    }
+
     fun setShowFloatingCaptions(enabled: Boolean) {
         ServiceLocator.settingsStore.updateSettings { it.copy(showFloatingCaptions = enabled) }
     }

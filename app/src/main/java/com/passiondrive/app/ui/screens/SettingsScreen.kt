@@ -120,6 +120,7 @@ fun SettingsScreen(
     onSafetyGuardrailsChanged: (Boolean) -> Unit,
     onConfirmHighRiskChanged: (Boolean) -> Unit,
     onAutoPauseSensitiveChanged: (Boolean) -> Unit,
+    onAutoDisableAccessibilityChanged: (Boolean) -> Unit = {},
     onShowCaptionsChanged: (Boolean) -> Unit,
     onTelemetryEnabledChanged: (Boolean) -> Unit = {},
     onAccentSelected: (String) -> Unit,
@@ -572,10 +573,18 @@ fun SettingsScreen(
                 HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
                 SettingsSwitchRow(
                     title = "Auto-Pause in Banking & Password Apps",
-                    subtitle = "Automatically suspend screen capture & automation inside sensitive apps",
+                    subtitle = "Automatically suspend screen capture, detach all overlays, and block automation inside banking & UPI apps",
                     checked = settings.autoPauseSensitiveApps,
                     accent = PrivacyViolet,
                     onCheckedChange = onAutoPauseSensitiveChanged
+                )
+                HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
+                SettingsSwitchRow(
+                    title = "Payment-Safe Auto-Sleep",
+                    subtitle = "Automatically disable Accessibility Service (disableSelf) when your session stops so UPI & banking apps are not blocked",
+                    checked = settings.autoDisableAccessibilityOnStop,
+                    accent = LiveEmerald,
+                    onCheckedChange = onAutoDisableAccessibilityChanged
                 )
                 HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 8.dp))
                 SettingsSwitchRow(
@@ -794,9 +803,9 @@ fun SettingsScreen(
                 Text(
                     text = "• Hardware-backed Android Keystore encryption for your Gemini API key.\n" +
                         "• Screen capture (MediaProjection) and Accessibility actions run strictly during user-started sessions.\n" +
-                        "• Password nodes are automatically redacted and sensitive banking/authenticator apps pause streaming.\n" +
-                        "• Opt-in zero-PII diagnostics & crash reports can be turned off anytime above.\n" +
-                        "• Instant STOP overlay button & double-press Volume Down hardware kill-switch.",
+                        "• Zero hardware keystroke interception; overlays completely detach inside banking & UPI apps.\n" +
+                        "• Payment-Safe Auto-Sleep disables Accessibility automatically when your session stops.\n" +
+                        "• Opt-in zero-PII diagnostics & crash reports can be turned off anytime above.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )

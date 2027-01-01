@@ -16,10 +16,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
-import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
-import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -49,14 +47,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Native Android AccessibilityService powering Passion Drive's device inspection,
  * normalized touch gesture injection, text input, global navigation, active foreground
- * package tracking, and hardware Volume Down double-press emergency kill switch.
+ * package tracking, and Payment-Safe self-disable (`disableSelf()`).
+ *
+ * Security hardening: Does NOT intercept or filter hardware key events (`canRequestFilterKeyEvents`
+ * is intentionally omitted) to minimize risk heuristics in banking and UPI apps.
  */
 class PassionAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    @Volatile
-    private var lastVolumeDownPressMs: Long = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -87,28 +85,6 @@ class PassionAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onKeyEvent(event: KeyEvent?): Boolean {
-        if (event == null) return false
-
-        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN &&
-            event.action == KeyEvent.ACTION_DOWN &&
-            event.repeatCount == 0
-        ) {
-            val now = SystemClock.elapsedRealtime()
-            val previous = lastVolumeDownPressMs
-            if (previous > 0L && (now - previous) <= EMERGENCY_DOUBLE_PRESS_WINDOW_MS) {
-                lastVolumeDownPressMs = 0L
-                Log.w(TAG, "Hardware emergency stop triggered via Volume Down double-press")
-                _emergencyStop.tryEmit(Unit)
-            } else {
-                lastVolumeDownPressMs = now
-            }
-        }
-
-        // Never swallow normal hardware volume button behavior.
-        return false
-    }
-
     override fun onInterrupt() {
         Log.w(TAG, "PassionAccessibilityService interrupted")
     }
@@ -123,6 +99,25 @@ class PassionAccessibilityService : AccessibilityService() {
         clearInstanceIfMatching()
         Log.i(TAG, "PassionAccessibilityService destroyed")
         super.onDestroy()
+    }
+
+    /**
+     * Cleanly unregisters this Accessibility Service with Android via [disableSelf] so
+     * banking and UPI apps do not see an active Accessibility Service while Passion Drive is idle.
+     */
+    fun disableSelfSafely(): Boolean {
+        return runCatching {
+            Log.i(TAG, "Payment-Safe Mode: disabling PassionAccessibilityService via disableSelf()")
+            clearInstanceIfMatching()
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                disableSelf()
+            } else {
+                mainHandler.post { runCatching { disableSelf() } }
+            }
+            true
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to invoke disableSelf()", err)
+        }.getOrDefault(false)
     }
 
     private fun clearInstanceIfMatching() {
@@ -829,7 +824,6 @@ class PassionAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "PassionAccessibility"
-        private const val EMERGENCY_DOUBLE_PRESS_WINDOW_MS = 600L
         private const val GESTURE_TIMEOUT_MS = 6_000L
         private const val MAX_TREE_DEPTH = 16
         private const val MAX_DUMP_NODES_HARD_CAP = 120
@@ -873,6 +867,8 @@ class PassionAccessibilityService : AccessibilityService() {
             get() = instanceRef.get()?.get()
 
         fun isServiceConnected(): Boolean = currentInstance != null
+
+        fun requestDisableService(): Boolean = currentInstance?.disableSelfSafely() ?: false
     }
 }
 

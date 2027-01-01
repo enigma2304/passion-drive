@@ -38,8 +38,8 @@ android {
         applicationId = "com.passiondrive.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
 
         val telemetryUrl = (project.findProperty("passionTelemetryUrl") as? String)
             ?.takeIf { it.isNotBlank() }

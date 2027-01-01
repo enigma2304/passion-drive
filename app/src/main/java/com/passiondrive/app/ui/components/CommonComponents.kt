@@ -276,14 +276,14 @@ fun AccessibilityDisclosureDialog(
                 DisclosureBullet(
                     icon = Icons.Rounded.Lock,
                     tint = PrivacyViolet,
-                    title = "Privacy protection",
-                    body = "Password fields are redacted, and Passion Drive automatically pauses screen & control when banking or password manager apps open."
+                    title = "Banking & payment protection",
+                    body = "Password fields are redacted, all overlays detach inside banking/UPI apps, and Payment-Safe Auto-Sleep turns Accessibility off automatically when your session stops."
                 )
                 DisclosureBullet(
                     icon = Icons.Rounded.Visibility,
                     tint = LiveEmerald,
                     title = "Always under your control",
-                    body = "A floating STOP button stays visible during every session, and double-pressing Volume Down stops everything immediately."
+                    body = "A floating STOP button and persistent notification STOP stay accessible during every session, and hardware keystrokes are never intercepted."
                 )
             }
         },
